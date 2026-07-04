@@ -12,9 +12,17 @@
 
 1. 安装 Node.js 18+。
 2. 安装 Claude Code 或 OpenCode。
-3. 运行 ChatLink 安装脚本。
-4. 在 Chrome 或 Edge 加载浏览器扩展。
-5. 打开一个 AI 标签页并让 agent 验证连接。
+3. 从 GitHub 获取 ChatLink。
+4. 运行 ChatLink 安装脚本。
+5. 在 Chrome 或 Edge 加载浏览器扩展。
+6. 打开一个 AI 标签页并让 agent 验证连接。
+
+全新电脑建议先这样拿项目：
+
+```powershell
+git clone https://github.com/jacobhodges934-boop/chatlink.git
+cd chatlink
+```
 
 如果 Claude Code 或 OpenCode 还没装，可以先运行可选助手：
 
@@ -25,6 +33,18 @@
 ```
 
 这个助手只安装 CLI，不配置 API key、不处理登录、不配置 DeepSeek/Gemini 路由。
+
+远程一行安装也可以用，但建议有 agent 帮你安装时优先采用上面的 `git clone` 本地路径，因为 agent 能先检查脚本内容再执行：
+
+```powershell
+irm https://raw.githubusercontent.com/jacobhodges934-boop/chatlink/master/scripts/bootstrap.ps1 | iex
+```
+
+如果远程一行安装也要直接选择 shared mode：
+
+```powershell
+$s = irm https://raw.githubusercontent.com/jacobhodges934-boop/chatlink/master/scripts/bootstrap.ps1; & ([scriptblock]::Create($s)) -Client shared
+```
 
 ## 1. 选择模式
 

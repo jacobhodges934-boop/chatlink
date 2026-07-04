@@ -1,8 +1,10 @@
 # ChatLink remote bootstrap - one-liner installer (Windows)
-# Usage: irm https://raw.githubusercontent.com/jacobhodges934-boop/chatlink/master/scripts/bootstrap.ps1 | iex
-# Or:    irm ... | iex; Install-ChatLink -Client opencode
-# Or:    irm ... | iex; Install-ChatLink -Client shared
-param([string]$Client = "claude")
+# Usage:
+#   irm https://raw.githubusercontent.com/jacobhodges934-boop/chatlink/master/scripts/bootstrap.ps1 | iex
+#   $s = irm https://raw.githubusercontent.com/jacobhodges934-boop/chatlink/master/scripts/bootstrap.ps1; & ([scriptblock]::Create($s)) -Client shared
+#   powershell -ExecutionPolicy Bypass -File .\scripts\bootstrap.ps1 -Client shared
+
+param([ValidateSet("claude", "opencode", "shared")][string]$Client = "claude")
 
 $ErrorActionPreference = "Stop"
 $repo = "https://github.com/jacobhodges934-boop/chatlink.git"

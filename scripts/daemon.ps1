@@ -1,27 +1,18 @@
-# Start ChatLink daemon silently in background
-# Usage: .\scripts\daemon.ps1 [start|stop]
+# ChatLink daemon helper for Windows.
+# Usage: .\scripts\daemon.ps1 [start|stop|status|doctor]
 
+param([ValidateSet("start", "stop", "status", "doctor")][string]$Command = "status")
+
+$ErrorActionPreference = "Stop"
 $repoRoot = Split-Path -Parent (Split-Path -Parent $MyInvocation.MyCommand.Path)
-$serverPath = "$repoRoot\mcp-server\dist\index.js"
+$cliPath = "$repoRoot\mcp-server\dist\cli.js"
 
-switch ($args[0]) {
-  "stop" {
-    Get-Process -Name "node" -ErrorAction SilentlyContinue |
-      Where-Object { $_.CommandLine -like "*chatlink*--http*" } |
-      Stop-Process -Force
-    Write-Host "ChatLink daemon stopped"
-  }
-  default {
-    # Already running?
-    $existing = Get-Process -Name "node" -ErrorAction SilentlyContinue |
-      Where-Object { $_.CommandLine -like "*chatlink*--http*" }
-    if ($existing) {
-      Write-Host "ChatLink daemon already running (PID $($existing.Id))"
-      exit 0
-    }
-    # Start hidden
-    Start-Process node -ArgumentList "`"$serverPath`" --http" -WindowStyle Hidden
-    Start-Sleep 1
-    Write-Host "ChatLink daemon started (run '.\scripts\daemon.ps1 stop' to stop)"
-  }
+if (-not (Test-Path $cliPath)) {
+    Write-Host "ChatLink is not built yet. Run:" -ForegroundColor Yellow
+    Write-Host "  cd $repoRoot\mcp-server" -ForegroundColor Cyan
+    Write-Host "  npm install" -ForegroundColor Cyan
+    Write-Host "  npm run build" -ForegroundColor Cyan
+    exit 1
 }
+
+node $cliPath $Command

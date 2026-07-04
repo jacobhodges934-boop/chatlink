@@ -2,3 +2,9 @@ node_modules/
 dist/
 .DS_Store
 *.log
+.claude/settings.local.json
+codex-*.txt
+codex-task.md
+wechat-reader-chrome.bat
+*.local.*
+*.tmp

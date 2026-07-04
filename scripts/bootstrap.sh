@@ -5,7 +5,22 @@
 set -e
 
 CLIENT="${1:-claude}"
-case "$CLIENT" in --client) CLIENT="$2"; esac
+if [ "$CLIENT" = "--client" ]; then
+    if [ -z "${2:-}" ]; then
+        echo "Missing value for --client. Use claude, opencode, or shared."
+        exit 1
+    fi
+    CLIENT="$2"
+fi
+
+case "$CLIENT" in
+    claude|opencode|shared) ;;
+    *)
+        echo "Unsupported client: $CLIENT. Use claude, opencode, or shared."
+        exit 1
+        ;;
+esac
+
 REPO="https://github.com/jacobhodges934-boop/chatlink.git"
 DIR="$HOME/chatlink"
 

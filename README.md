@@ -25,10 +25,11 @@ If you are an agent installing this for someone else, ask which of these three c
 
 ## Quick Start
 
-Open PowerShell in the repo root:
+For a new Windows machine, first clone the project:
 
 ```powershell
-cd C:\path\to\chatlink
+git clone https://github.com/jacobhodges934-boop/chatlink.git
+cd chatlink
 ```
 
 If Claude Code or OpenCode is not installed yet, this optional helper can install the CLI tools first:
@@ -44,6 +45,20 @@ Then configure ChatLink:
 ```
 
 Use `-Client opencode` for OpenCode only, or `-Client shared` when both Claude Code and OpenCode should share one browser bridge.
+
+Advanced one-line Windows bootstrap:
+
+```powershell
+irm https://raw.githubusercontent.com/jacobhodges934-boop/chatlink/master/scripts/bootstrap.ps1 | iex
+```
+
+To choose Shared Mode through the remote bootstrap:
+
+```powershell
+$s = irm https://raw.githubusercontent.com/jacobhodges934-boop/chatlink/master/scripts/bootstrap.ps1; & ([scriptblock]::Create($s)) -Client shared
+```
+
+The local `scripts/install.ps1` path above is still the recommended route because it is easier for an agent to inspect and verify before changing MCP config.
 
 ## Load The Browser Extension
 
