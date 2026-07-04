@@ -27,6 +27,33 @@ const bridge = new ExtensionBridge(HTTP_TOKEN);
 
 // Tab mutex: one active delegate per tab to prevent race conditions (P0-3)
 const tabLocks = new Map<number, Promise<void>>();
+type ChatSnapshot = Awaited<ReturnType<ExtensionBridge["getChat"]>>;
+
+function chatSnapshotSignature(chat: ChatSnapshot): string {
+  return chat.messages
+    .map(m => `${m.role}:${normalizeForComparison(m.content)}`)
+    .join("\n");
+}
+
+function busyTabError(platform: string, tabId: number, timeoutSeconds: number) {
+  return {
+    content: [{ type: "text" as const, text: JSON.stringify({
+      code: "TAB_BUSY",
+      stage: "delegate_coding_task.pre_send_wait",
+      message:
+        "The selected " + platform +
+        " tab is still generating a previous response after waiting " +
+        timeoutSeconds +
+        " seconds. Wait for it to finish, stop it manually, or open a new " +
+        platform +
+        " tab.",
+      platform,
+      tabId,
+      retryable: true,
+    }, null, 2) }],
+    isError: true,
+  };
+}
 
 const DEFAULT_CONTEXT_IGNORE_PATTERNS = [
   ".env",
@@ -456,7 +483,7 @@ function registerTools(server: McpServer) {
   // ── send_chat_message ────────────────────────────────────────────────────
   server.tool(
     "send_chat_message",
-    "Send a message into a supported AI chat input box and optionally click submit. Supports ChatGPT, Gemini, DeepSeek, and Grok. If no tabId is provided it auto-selects the most recently active supported AI chat tab.",
+    "Send a message into a supported AI chat input box and optionally click submit. Supports ChatGPT, Gemini, DeepSeek, and Grok. If no tabId is provided it auto-selects the most recently active supported AI chat tab. This low-level tool does not wait for a busy page; for user requests like 'ask GPT' or ChatLink Mode, prefer delegate_coding_task.",
     {
       text: z
         .string()
@@ -505,7 +532,14 @@ function registerTools(server: McpServer) {
           };
         }
       } catch (err) {
-        return toolError(err, "send_chat_message");
+        const base = structuredError(err, "send_chat_message", "UNKNOWN_ERROR", true);
+        if (base.code === "SUBMISSION_NOT_CONFIRMED" || base.code === "INPUT_NOT_FOUND") {
+          base.message += " If the AI page is still generating a previous answer, wait for it to finish or use delegate_coding_task, which automatically waits before sending.";
+        }
+        return {
+          content: [{ type: "text", text: JSON.stringify(base, null, 2) }],
+          isError: true,
+        };
       }
     }
   );
@@ -513,7 +547,7 @@ function registerTools(server: McpServer) {
   // ── delegate_coding_task ──────────────────────────────────────────────────
   server.tool(
     "delegate_coding_task",
-    "Send a coding task to ChatGPT, Gemini, DeepSeek, or Grok; wait for the complete response; return only the new assistant reply. Combines find-tab + send + poll + read into one call.",
+    "Send a coding task to ChatGPT, Gemini, DeepSeek, or Grok; if the target tab is already generating, automatically wait until it is idle before sending; then wait for the complete response and return only the new assistant reply. Use this for user requests like 'ask GPT', 'GPT Mode', or 'ChatLink Mode'.",
     {
       platform: z.enum(["chatgpt","gemini","deepseek","grok"]).describe("Supported AI platform to target"),
       task: z.string().min(1).describe("The coding task. Be specific about files and expected output."),
@@ -527,6 +561,10 @@ function registerTools(server: McpServer) {
         return notConnectedError("delegate_coding_task.preflight");
       }
       try {
+        const requestedTimeoutSeconds = Math.max(delegateTimings.minimumTimeoutSeconds, timeout ?? 180);
+        const operationStartedAt = Date.now();
+        const operationDeadline = operationStartedAt + requestedTimeoutSeconds * 1000;
+
         // Scan task text for secrets before sending
         const taskFindings = findContextSecretFindings(task);
         if (taskFindings.length > 0) {
@@ -579,7 +617,7 @@ function registerTools(server: McpServer) {
           return { content: [{ type: "text", text: "No " + platform + " tab found." }], isError: true };
         }
 
-        // Smart selection: skip busy tabs, prefer idle ones
+        // Smart selection: skip tabs already occupied by an active delegate call.
         const idleCandidates = candidates.filter(t => !tabLocks.has(t.tabId));
         if (idleCandidates.length > 0) {
           candidates = idleCandidates.sort((a, b) => Number(b.active) - Number(a.active));
@@ -619,13 +657,43 @@ function registerTools(server: McpServer) {
         tabLocks.set(targetTab.tabId, new Promise<void>(resolve => { releaseLock = resolve; }));
 
         try {
-          const baseline = await bridge.getChat(targetTab.tabId);
-        const baselineMessages = baseline.messages.map(m => ({
-          role: m.role,
-          content: normalizeForComparison(m.content),
-        }));
-        const baselineAssistantContent = [...baselineMessages].reverse().find(m => m.role === "assistant")?.content ?? "";
-        let baselineConfidence = baseline.extractionMeta?.confidence;
+          let baseline = await bridge.getChat(targetTab.tabId);
+
+          if (baseline.isGenerating === true) {
+            let latest = baseline;
+            let lastSignature = chatSnapshotSignature(latest);
+            let idleStablePolls = 0;
+
+            while (true) {
+              const remainingMs = operationDeadline - Date.now();
+              if (remainingMs <= 0) {
+                return busyTabError(platform, targetTab.tabId, requestedTimeoutSeconds);
+              }
+
+              await sleep(Math.min(delegateTimings.slowPollMs, Math.max(250, remainingMs)));
+              latest = await bridge.getChat(targetTab.tabId);
+              const signature = chatSnapshotSignature(latest);
+
+              if (signature === lastSignature) {
+                idleStablePolls++;
+              } else {
+                lastSignature = signature;
+                idleStablePolls = 0;
+              }
+
+              if (latest.isGenerating !== true && idleStablePolls >= 2) {
+                baseline = latest;
+                break;
+              }
+            }
+          }
+
+          const baselineMessages = baseline.messages.map(m => ({
+            role: m.role,
+            content: normalizeForComparison(m.content),
+          }));
+          const baselineAssistantContent = [...baselineMessages].reverse().find(m => m.role === "assistant")?.content ?? "";
+          let baselineConfidence = baseline.extractionMeta?.confidence;
 
         function getNewAssistantText(chat: Awaited<ReturnType<typeof bridge.getChat>>): string {
           const messages = chat.messages;
@@ -689,13 +757,13 @@ function registerTools(server: McpServer) {
 
         const oldAssistantContent = baselineAssistantContent;
 
-        const startedAt = Date.now();
-        // Hard deadline: configurable timeout. But if AI is still generating,
-        // extend beyond deadline — polling costs nothing.
-        let deadline = startedAt + Math.max(delegateTimings.minimumTimeoutSeconds, timeout ?? 180) * 1000;
-        const maxExtendedDeadline = deadline + Math.max(300, (timeout ?? 180) * 2) * 1000;
+        const startedAt = operationStartedAt;
+        // Hard deadline: configurable timeout. Pre-send waiting counts toward
+        // the same budget; active generation can still earn bounded extensions.
+        let deadline = operationDeadline;
+        const maxExtendedDeadline = deadline + Math.max(300, requestedTimeoutSeconds * 2) * 1000;
         // Absolute hard cap that cannot be exceeded by any soft-extension path
-        const absoluteDeadline = startedAt + Math.max(600, (timeout ?? 180) * 4) * 1000;
+        const absoluteDeadline = startedAt + Math.max(600, requestedTimeoutSeconds * 4) * 1000;
         let lastChangedAt = Date.now();
         let sawExplicitGenerating = !!(sent.confirmationSignal && sent.confirmationSignal !== "dispatched" && sent.confirmationSignal !== "timeout");
         let sawAssistantContent = false;

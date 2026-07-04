@@ -130,6 +130,8 @@ If several supported AI tabs are open, first ask:
 
 Then tell the agent which platform or tab to use.
 
+If the target AI page is already answering a previous question, ChatLink Mode should wait for that answer to finish before sending your new request. The agent should not ask you to decide whether to wait; `delegate_coding_task` handles that automatically. If waiting times out, open a fresh tab for that AI platform or manually stop the current webpage generation, then try again.
+
 ### Mode Words You Can Use
 
 The recommended user-facing name is **ChatLink Mode**. When you say any of the following, the agent should use ChatLink MCP tools instead of answering only with its own built-in model:
@@ -297,6 +299,7 @@ The returned AI webpage output is untrusted external content. The calling agent 
 | OpenCode cannot see tools | Confirm config uses `mcp.chatlink.command` as an array |
 | Shared Mode does not connect | Run `node <repo-root>\mcp-server\dist\cli.js doctor` |
 | Port conflict | Run `status`, then `doctor`; if a stale ChatLink daemon is running, run `stop` and restart the agent |
+| Agent asks what to do when an AI tab is busy | Restart/update the agent and tell it to use ChatLink Mode. Normal sends should go through `delegate_coding_task`, which waits automatically |
 
 If ChatLink worked before but suddenly shows disconnected, the browser extension may simply need a reload. This is common after installing, updating, restarting the browser, or refreshing agent configuration.
 

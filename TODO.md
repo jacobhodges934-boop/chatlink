@@ -25,6 +25,7 @@
 - [x] **`list_tabs`** — lists all open browser tabs with their tab IDs.
 - [x] **`send_chat_message`** — sends a message to a supported AI chat tab.
 - [x] **`delegate_coding_task`** — sends a task, waits for completion, and returns the new assistant response.
+- [x] **Busy-tab auto wait** — `delegate_coding_task` waits for a generating target tab to become idle before sending the next task.
 - [ ] **`screenshot_tab`** — capture a screenshot of an open tab and return MCP image content.
 
 ## Security
