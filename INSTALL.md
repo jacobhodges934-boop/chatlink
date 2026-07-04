@@ -14,6 +14,14 @@
 
 ## 推荐安装
 
+ChatLink 不会自动猜用户要几个 agent 共用。安装前先选一种模式：
+
+- 只用 Claude Code：`-Client claude`
+- 只用 OpenCode：`-Client opencode`
+- Claude Code 和 OpenCode 都要用：`-Client shared`
+
+如果你是帮别人安装的 agent，先确认用户属于哪一种模式，再修改本机 MCP 配置。
+
 在项目根目录运行：
 
 ```powershell

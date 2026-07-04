@@ -12,6 +12,14 @@ No model API key is required. ChatLink uses your existing browser sessions and t
 
 ## Choose Your Setup
 
+ChatLink does not guess how many agents you want to use. Before installing, choose one mode:
+
+- only Claude Code: use `-Client claude`
+- only OpenCode: use `-Client opencode`
+- Claude Code and OpenCode together: use `-Client shared`
+
+If you are an agent installing this project for someone else, ask which of these three modes they want before changing their local MCP configuration.
+
 ### I only use Claude Code
 
 Use Solo Mode. Claude Code starts ChatLink directly over stdio.
