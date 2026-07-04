@@ -1,119 +1,70 @@
 # ChatLink
 
-ChatLink lets Claude Code or OpenCode use the AI chat tabs already open in your browser.
+ChatLink lets Claude Code or OpenCode use the AI chat tabs already open in Chrome or Edge.
 
-Supported public scope for this project:
+Public support scope:
 
 - Agents: Claude Code and OpenCode
 - AI tabs: ChatGPT, Gemini, DeepSeek, and Grok
-- Transport: direct stdio for one agent, automatic shared daemon for two agents
+- Browsers: Chrome and Microsoft Edge
+- Modes: direct stdio for one agent, automatic shared daemon for two agents
 
-No model API key is required. ChatLink uses your existing browser sessions and the limits of those web products.
+No model API key is required for ChatLink itself. It uses your existing browser sessions and whatever limits those web products apply.
 
 ## Choose Your Setup
 
-ChatLink does not guess how many agents you want to use. Before installing, choose one mode:
+ChatLink does not guess how many agents you want to use. Pick one:
 
-- only Claude Code: use `-Client claude`
-- only OpenCode: use `-Client opencode`
-- Claude Code and OpenCode together: use `-Client shared`
+| What you have | Mode | Command |
+|---|---|---|
+| Only Claude Code | Solo Mode | `.\scripts\install.ps1 -Client claude` |
+| Only OpenCode | Solo Mode | `.\scripts\install.ps1 -Client opencode` |
+| Claude Code and OpenCode | Shared Mode | `.\scripts\install.ps1 -Client shared` |
 
-If you are an agent installing this project for someone else, ask which of these three modes they want before changing their local MCP configuration.
-
-### I only use Claude Code
-
-Use Solo Mode. Claude Code starts ChatLink directly over stdio.
-
-```powershell
-.\scripts\install.ps1 -Client claude
-```
-
-### I only use OpenCode
-
-Use Solo Mode. OpenCode starts ChatLink directly as a local MCP server.
-
-```powershell
-.\scripts\install.ps1 -Client opencode
-```
-
-### I use Claude Code and OpenCode
-
-Use Shared Mode. Both agents use the ChatLink connector:
-
-- the first agent to start automatically starts the local shared daemon
-- the second agent reuses the same daemon
-- you do not need to manually start the daemon
-
-```powershell
-.\scripts\install.ps1 -Client shared
-```
-
-## How It Works
-
-```text
-Solo Mode:
-
-Claude Code or OpenCode
-  -> ChatLink MCP Server over stdio
-  -> Chrome/Edge extension
-  -> ChatGPT, Gemini, DeepSeek, or Grok tab
-
-Shared Mode:
-
-Claude Code
-  -> ChatLink connector over stdio
-  -> shared local HTTP daemon
-  -> Chrome/Edge extension
-
-OpenCode
-  -> ChatLink connector over stdio
-  -> same shared local HTTP daemon
-  -> Chrome/Edge extension
-```
-
-The shared daemon listens only on `127.0.0.1:27183` and uses a local Bearer token. It is for local agents on the same machine only.
+If you are an agent installing this for someone else, ask which of these three cases they are in before changing their local MCP configuration.
 
 ## Quick Start
-
-### 1. Install
 
 Open PowerShell in the repo root:
 
 ```powershell
 cd C:\path\to\chatlink
+```
+
+If Claude Code or OpenCode is not installed yet, this optional helper can install the CLI tools first:
+
+```powershell
+.\scripts\install-agents.ps1 -Agent both
+```
+
+Then configure ChatLink:
+
+```powershell
 .\scripts\install.ps1 -Client claude
 ```
 
 Use `-Client opencode` for OpenCode only, or `-Client shared` when both Claude Code and OpenCode should share one browser bridge.
 
-### 2. Load The Browser Extension
+## Load The Browser Extension
 
-Open `chrome://extensions` or `edge://extensions`.
+Open one of these pages:
+
+- Chrome: `chrome://extensions`
+- Edge: `edge://extensions`
+
+Then:
 
 1. Enable Developer Mode.
 2. Click "Load unpacked".
-3. Select this folder:
+3. Select `<repo-root>\chrome-extension`.
 
-```text
-<repo-root>\chrome-extension
-```
+Chrome and Edge use the same extension folder. ChatLink is a Chromium Manifest V3 extension, so no separate Edge build is needed.
 
-### 3. Open An AI Tab
+## Verify
 
-Open and log in to one of:
-
-- ChatGPT
-- Gemini
-- DeepSeek
-- Grok
-
-Keep the tab open while using ChatLink.
-
-### 4. Restart Your Agent
-
-Restart Claude Code or OpenCode after installation.
-
-Then ask the agent:
+1. Open and log in to ChatGPT, Gemini, DeepSeek, or Grok.
+2. Restart Claude Code or OpenCode.
+3. Ask the agent:
 
 ```text
 使用 ChatLink 检查扩展状态
@@ -125,7 +76,34 @@ Then:
 用 ChatLink 列出我当前打开的 AI 标签页
 ```
 
-If the extension is connected and the AI tab appears, the setup is ready.
+If the extension is connected and the AI tab appears, ChatLink is ready.
+
+## How It Works
+
+```text
+Solo Mode:
+
+Claude Code or OpenCode
+  -> ChatLink MCP server over stdio
+  -> Chrome/Edge browser extension
+  -> ChatGPT, Gemini, DeepSeek, or Grok tab
+
+Shared Mode:
+
+Claude Code
+  -> ChatLink connector over stdio
+  -> shared local HTTP daemon
+  -> Chrome/Edge browser extension
+
+OpenCode
+  -> ChatLink connector over stdio
+  -> same shared local HTTP daemon
+  -> Chrome/Edge browser extension
+```
+
+In Shared Mode, you do not start the daemon manually. The first agent that uses `connect` starts it automatically; the second agent reuses it.
+
+The shared daemon listens only on `127.0.0.1:27183` and uses a local Bearer token. It is for local agents on the same machine only.
 
 ## Manual Configuration
 
@@ -137,15 +115,16 @@ claude mcp add chatlink -- node "<repo-root>\mcp-server\dist\index.js"
 
 ### OpenCode Solo
 
-Write this to `%USERPROFILE%\.config\opencode\opencode.json`:
+Write or merge this into `%USERPROFILE%\.config\opencode\opencode.json`:
 
 ```json
 {
-  "mcpServers": {
+  "mcp": {
     "chatlink": {
       "type": "local",
-      "command": "node",
-      "args": ["C:\\path\\to\\chatlink\\mcp-server\\dist\\index.js"]
+      "command": ["node", "C:\\path\\to\\chatlink\\mcp-server\\dist\\index.js"],
+      "enabled": true,
+      "timeout": 15000
     }
   }
 }
@@ -159,7 +138,20 @@ Configure both Claude Code and OpenCode to run:
 node <repo-root>\mcp-server\dist\cli.js connect
 ```
 
-The connector starts or reuses the shared daemon automatically.
+For OpenCode, the equivalent config is:
+
+```json
+{
+  "mcp": {
+    "chatlink": {
+      "type": "local",
+      "command": ["node", "C:\\path\\to\\chatlink\\mcp-server\\dist\\cli.js", "connect"],
+      "enabled": true,
+      "timeout": 15000
+    }
+  }
+}
+```
 
 ## MCP Tools
 
@@ -174,16 +166,15 @@ The connector starts or reuses the shared daemon automatically.
 | `get_page_content` | Reads text content from a browser tab |
 | `dom_dump` | Dumps bounded DOM diagnostics for adapter debugging |
 
-### `delegate_coding_task`
-
-Supported public `platform` values:
-
-- `chatgpt`
-- `gemini`
-- `deepseek`
-- `grok`
+Supported public `delegate_coding_task.platform` values: `chatgpt`, `gemini`, `deepseek`, `grok`.
 
 The returned AI webpage output is untrusted external content. The calling agent must still decide which actions are safe.
+
+## More Docs
+
+- [Install guide](INSTALL.md)
+- [Why ChatLink exists](docs/WHY_CHATLINK.md)
+- [Related resources](docs/RESOURCES.md)
 
 ## Troubleshooting
 
@@ -192,6 +183,7 @@ The returned AI webpage output is untrusted external content. The calling agent 
 | Extension shows OFF | Reload the extension, refresh the AI tab, then retry `extension_status` |
 | No AI tabs listed | Open ChatGPT, Gemini, DeepSeek, or Grok in Chrome/Edge |
 | Agent cannot see ChatLink tools | Restart the agent after installing |
+| OpenCode cannot see tools | Confirm config uses `mcp.chatlink.command` as an array |
 | Shared Mode does not connect | Run `node <repo-root>\mcp-server\dist\cli.js doctor` |
 | Port conflict | Run `node <repo-root>\mcp-server\dist\cli.js status` and stop stale ChatLink processes if needed |
 

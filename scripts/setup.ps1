@@ -20,7 +20,9 @@ try {
     claude mcp add chatlink -- node "$serverPath" 2>&1 | Out-Null
     Write-Host "  OK   Claude Code: stdio -> $serverPath" -ForegroundColor Green
 } catch {
-    Write-Host "  SKIP Claude Code not found. For OpenCode run: .\scripts\install.ps1 -Client opencode" -ForegroundColor Yellow
+    Write-Host "  SKIP Claude Code not found." -ForegroundColor Yellow
+    Write-Host "       To install agents first, run: .\scripts\install-agents.ps1 -Agent both" -ForegroundColor Yellow
+    Write-Host "       For OpenCode only, run: .\scripts\install.ps1 -Client opencode" -ForegroundColor Yellow
 }
 
 Write-Host "[3/3] Opening extension settings..." -ForegroundColor Yellow

@@ -4,23 +4,39 @@
 
 - Agent：Claude Code、OpenCode
 - AI 平台：ChatGPT、Gemini、DeepSeek、Grok
+- 浏览器：Chrome、Microsoft Edge
 
-## 前提
+## 0. 没装过的人先看这里
 
-- Node.js 18+
-- Chrome 116+ 或 Edge 116+
-- 已安装 Claude Code 或 OpenCode
-- 至少打开并登录一个 AI 标签页：ChatGPT、Gemini、DeepSeek 或 Grok
+安装顺序是：
 
-## 推荐安装
+1. 安装 Node.js 18+。
+2. 安装 Claude Code 或 OpenCode。
+3. 运行 ChatLink 安装脚本。
+4. 在 Chrome 或 Edge 加载浏览器扩展。
+5. 打开一个 AI 标签页并让 agent 验证连接。
+
+如果 Claude Code 或 OpenCode 还没装，可以先运行可选助手：
+
+```powershell
+.\scripts\install-agents.ps1 -Agent claude
+.\scripts\install-agents.ps1 -Agent opencode
+.\scripts\install-agents.ps1 -Agent both
+```
+
+这个助手只安装 CLI，不配置 API key、不处理登录、不配置 DeepSeek/Gemini 路由。
+
+## 1. 选择模式
 
 ChatLink 不会自动猜用户要几个 agent 共用。安装前先选一种模式：
 
-- 只用 Claude Code：`-Client claude`
-- 只用 OpenCode：`-Client opencode`
-- Claude Code 和 OpenCode 都要用：`-Client shared`
+| 用户情况 | 模式 | 命令 |
+|---|---|---|
+| 只用 Claude Code | Solo Mode | `.\scripts\install.ps1 -Client claude` |
+| 只用 OpenCode | Solo Mode | `.\scripts\install.ps1 -Client opencode` |
+| Claude Code 和 OpenCode 都要用 | Shared Mode | `.\scripts\install.ps1 -Client shared` |
 
-如果你是帮别人安装的 agent，先确认用户属于哪一种模式，再修改本机 MCP 配置。
+如果你是帮别人安装的 agent，先问用户属于哪一种，再修改本机 MCP 配置。
 
 在项目根目录运行：
 
@@ -28,13 +44,21 @@ ChatLink 不会自动猜用户要几个 agent 共用。安装前先选一种模�
 cd C:\path\to\chatlink
 ```
 
+然后按用户情况执行上表里的命令。
+
+## 2. 三种模式说明
+
 ### 只有 Claude Code
 
 ```powershell
 .\scripts\install.ps1 -Client claude
 ```
 
-Claude Code 会通过 stdio 直接启动 ChatLink。
+Claude Code 会通过 stdio 直接启动 ChatLink：
+
+```text
+Claude Code -> node dist/index.js -> 浏览器扩展
+```
 
 ### 只有 OpenCode
 
@@ -42,7 +66,11 @@ Claude Code 会通过 stdio 直接启动 ChatLink。
 .\scripts\install.ps1 -Client opencode
 ```
 
-OpenCode 会通过 local MCP command 直接启动 ChatLink。
+OpenCode 会通过 local MCP command 直接启动 ChatLink：
+
+```text
+OpenCode -> node dist/index.js -> 浏览器扩展
+```
 
 ### Claude Code + OpenCode 都要用
 
@@ -50,22 +78,37 @@ OpenCode 会通过 local MCP command 直接启动 ChatLink。
 .\scripts\install.ps1 -Client shared
 ```
 
-两边都会配置为 `connect` 模式。谁先启动，谁自动拉起 shared daemon；后启动的 agent 复用同一个 daemon。用户不需要手动先启动 daemon。
+两边都会配置为 `connect` 模式：
 
-## 加载浏览器扩展
+```text
+Claude Code -> stdio connector -> shared HTTP daemon -> 浏览器扩展
+OpenCode    -> stdio connector -> shared HTTP daemon -> 浏览器扩展
+```
 
-1. 打开 `chrome://extensions` 或 `edge://extensions`。
-2. 开启开发者模式。
-3. 点击“加载已解压的扩展程序”。
-4. 选择：
+用户不需要手动先启动 daemon。谁先使用 ChatLink，谁自动拉起 shared daemon；后启动的 agent 复用同一个 daemon。
+
+## 3. 加载 Chrome/Edge 扩展
+
+打开其中一个页面：
+
+- Chrome：`chrome://extensions`
+- Edge：`edge://extensions`
+
+然后：
+
+1. 开启开发者模式。
+2. 点击“加载已解压的扩展程序”。
+3. 选择：
 
 ```text
 <项目根目录>\chrome-extension
 ```
 
-## 验证
+Chrome 和 Edge 使用同一个扩展目录。ChatLink 是 Chromium Manifest V3 扩展，不需要单独的 Edge 版本。
 
-1. 打开 ChatGPT、Gemini、DeepSeek 或 Grok 标签页。
+## 4. 验证
+
+1. 打开并登录 ChatGPT、Gemini、DeepSeek 或 Grok 标签页。
 2. 重启 Claude Code 或 OpenCode。
 3. 对 agent 说：
 
@@ -81,7 +124,7 @@ OpenCode 会通过 local MCP command 直接启动 ChatLink。
 
 能看到扩展连接成功和 AI 标签页列表，就说明可用。
 
-## 手动配置
+## 5. 手动配置
 
 ### Claude Code Solo
 
@@ -91,15 +134,16 @@ claude mcp add chatlink -- node "<项目根目录>\mcp-server\dist\index.js"
 
 ### OpenCode Solo
 
-写入 `%USERPROFILE%\.config\opencode\opencode.json`：
+写入或合并到 `%USERPROFILE%\.config\opencode\opencode.json`：
 
 ```json
 {
-  "mcpServers": {
+  "mcp": {
     "chatlink": {
       "type": "local",
-      "command": "node",
-      "args": ["C:\\path\\to\\chatlink\\mcp-server\\dist\\index.js"]
+      "command": ["node", "C:\\path\\to\\chatlink\\mcp-server\\dist\\index.js"],
+      "enabled": true,
+      "timeout": 15000
     }
   }
 }
@@ -113,19 +157,34 @@ Claude Code 和 OpenCode 都配置为：
 node <项目根目录>\mcp-server\dist\cli.js connect
 ```
 
-`connect` 会自动启动或复用本机 shared daemon。
+OpenCode 对应配置：
 
-## 常见问题
+```json
+{
+  "mcp": {
+    "chatlink": {
+      "type": "local",
+      "command": ["node", "C:\\path\\to\\chatlink\\mcp-server\\dist\\cli.js", "connect"],
+      "enabled": true,
+      "timeout": 15000
+    }
+  }
+}
+```
+
+## 6. 常见问题
 
 | 问题 | 解决 |
 |---|---|
 | 扩展显示 OFF | 重新加载扩展，刷新 AI 标签页，再检查状态 |
 | 工具不可用 | 重启 agent，确认 MCP 配置路径正确 |
 | 找不到 AI 标签页 | 打开 ChatGPT、Gemini、DeepSeek 或 Grok |
+| OpenCode 找不到工具 | 确认配置写在 `mcp.chatlink`，并且 `command` 是数组 |
 | shared 模式异常 | 运行 `node <项目根目录>\mcp-server\dist\cli.js doctor` |
 | 端口被占用 | 运行 `node <项目根目录>\mcp-server\dist\cli.js status` 查看状态 |
+| Edge 加载后无效 | 在 `edge://extensions` 里刷新扩展，再刷新 AI 标签页 |
 
-## 更新
+## 7. 更新
 
 ```powershell
 git pull

@@ -137,7 +137,7 @@ async function doctor(): Promise<void> {
   const checks = [
     { name: "Node.js >= 18", ok: nodeMajor >= 18, detail: process.version },
     { name: "HTTP daemon", ok: Boolean(health), detail: health ? `pid=${health.pid}, sessions=${health.sessionCount}` : "not running" },
-    { name: "Bridge port 27182 / Chrome extension", ok: health?.bridgeConnected === true, detail: health ? (health.bridgeConnected ? "connected" : "not connected") : "daemon not running" },
+    { name: "Bridge port 27182 / Chrome/Edge extension", ok: health?.bridgeConnected === true, detail: health ? (health.bridgeConnected ? "connected" : "not connected") : "daemon not running" },
     { name: "Token config", ok: token.length > 0, detail: getConfigPath() },
   ];
 

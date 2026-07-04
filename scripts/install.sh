@@ -76,8 +76,12 @@ merge_mcp_config() {
       const stripped = raw.replace(/\/\/.*$/gm, '').replace(/\/\*[\s\S]*?\*\//g, '');
       cfg = JSON.parse(stripped);
     } catch(e) {}
-    cfg.mcpServers = cfg.mcpServers || {};
-    cfg.mcpServers.chatlink = entry;
+    cfg.mcp = cfg.mcp || {};
+    cfg.mcp.chatlink = entry;
+    if (cfg.mcpServers && cfg.mcpServers.chatlink) {
+      delete cfg.mcpServers.chatlink;
+      if (Object.keys(cfg.mcpServers).length === 0) delete cfg.mcpServers;
+    }
     fs.writeFileSync(path, JSON.stringify(cfg, null, 2) + '\n');
   "
 }
@@ -97,19 +101,25 @@ configure_claude_shared() {
 }
 
 configure_opencode_solo() {
-  $has_opencode || return 0
   local cfg="$HOME/.config/opencode/opencode.json"
-  local entry='{"type":"local","command":"node","args":["'"$SERVER_PATH"'"]}'
+  local entry='{"type":"local","command":["node","'"$SERVER_PATH"'"],"enabled":true,"timeout":15000}'
   merge_mcp_config "$cfg" "$entry"
-  echo "  OK   OpenCode: solo local command"
+  if $has_opencode; then
+    echo "  OK   OpenCode: solo local command"
+  else
+    echo "  OK   OpenCode config written. Install OpenCode before use."
+  fi
 }
 
 configure_opencode_shared() {
-  $has_opencode || return 0
   local cfg="$HOME/.config/opencode/opencode.json"
-  local entry='{"type":"local","command":"node","args":["'"$CONNECTOR_PATH"'","connect"]}'
+  local entry='{"type":"local","command":["node","'"$CONNECTOR_PATH"'","connect"],"enabled":true,"timeout":15000}'
   merge_mcp_config "$cfg" "$entry"
-  echo "  OK   OpenCode: shared connector"
+  if $has_opencode; then
+    echo "  OK   OpenCode: shared connector"
+  else
+    echo "  OK   OpenCode config written. Install OpenCode before use."
+  fi
 }
 
 case "$CLIENT" in

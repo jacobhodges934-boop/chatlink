@@ -399,7 +399,7 @@ private handleExtensionMessage(msg: ExtensionMessage) {
       throw this.makeError(
         "EXTENSION_DISCONNECTED",
         "bridge.send",
-        "Chrome extension is not connected. Make sure the ChatLink extension is installed and enabled.",
+        "Chrome/Edge browser extension is not connected. Make sure the ChatLink extension is installed and enabled.",
         msg.requestId,
         true
       );

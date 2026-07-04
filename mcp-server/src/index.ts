@@ -66,7 +66,7 @@ function notConnectedError(stage: string) {
     new ChatLinkError({
       code: "EXTENSION_DISCONNECTED",
       stage,
-      message: "The ChatLink Chrome extension is not connected. Please install the extension and make sure it is enabled.",
+      message: "The ChatLink Chrome/Edge browser extension is not connected. Please install the extension and make sure it is enabled.",
       retryable: true,
     }),
     stage
@@ -414,7 +414,7 @@ function registerTools(server: McpServer) {
   // ── extension_status ────────────────────────────────────────────────────
   server.tool(
     "extension_status",
-    "Check whether the ChatLink Chrome extension is connected and ready.",
+    "Check whether the ChatLink Chrome/Edge browser extension is connected and ready.",
     {},
     async () => {
       const connected = bridge.isConnected();
@@ -424,7 +424,7 @@ function registerTools(server: McpServer) {
             type: "text",
             text: connected
               ? "ChatLink extension is connected and ready."
-              : "ChatLink extension is NOT connected. Install the extension from the chrome-extension/ folder and enable it.",
+              : "ChatLink extension is NOT connected. Install the extension from the chrome-extension/ folder in Chrome or Edge and enable it.",
           },
         ],
       };
