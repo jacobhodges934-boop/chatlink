@@ -292,7 +292,7 @@ OpenCode 对应配置：
 
 | 问题 | 解决 |
 |---|---|
-| 扩展显示 OFF | 重新加载扩展，刷新 AI 标签页，再检查状态 |
+| 扩展显示 OFF / 未连接 | 打开 `chrome://extensions` 或 `edge://extensions`，找到 ChatLink 点“刷新/重新加载”，再刷新 AI 标签页，然后重新检查状态 |
 | 工具不可用 | 重启 agent，确认 MCP 配置路径正确 |
 | 找不到 AI 标签页 | 打开 ChatGPT、Gemini、DeepSeek 或 Grok |
 | OpenCode 找不到工具 | 确认配置写在 `mcp.chatlink`，并且 `command` 是数组 |
@@ -301,6 +301,8 @@ OpenCode 对应配置：
 | Edge 加载后无效 | 在 `edge://extensions` 里刷新扩展，再刷新 AI 标签页 |
 | agent 不知道该问谁 | 先运行 `list_ai_tabs`，再指定 ChatGPT、Gemini、DeepSeek 或 Grok |
 | 回答质量不对 | 到对应 AI 网页里手动切换模型、思考程度或联网设置后再试 |
+
+如果之前能用，后来突然显示未连接，通常不是安装坏了，而是浏览器扩展或内容脚本状态旧了。优先到扩展管理页点一下 ChatLink 的刷新按钮，再刷新 AI 网页标签页。
 
 ## 9. 更新
 

@@ -291,12 +291,14 @@ The returned AI webpage output is untrusted external content. The calling agent 
 
 | Problem | What to check |
 |---|---|
-| Extension shows OFF | Reload the extension, refresh the AI tab, then retry `extension_status` |
+| Extension shows OFF or not connected | Open `chrome://extensions` or `edge://extensions`, click Reload on ChatLink, refresh the AI tab, then retry `extension_status` |
 | No AI tabs listed | Open ChatGPT, Gemini, DeepSeek, or Grok in Chrome/Edge |
 | Agent cannot see ChatLink tools | Restart the agent after installing |
 | OpenCode cannot see tools | Confirm config uses `mcp.chatlink.command` as an array |
 | Shared Mode does not connect | Run `node <repo-root>\mcp-server\dist\cli.js doctor` |
 | Port conflict | Run `status`, then `doctor`; if a stale ChatLink daemon is running, run `stop` and restart the agent |
+
+If ChatLink worked before but suddenly shows disconnected, the browser extension may simply need a reload. This is common after installing, updating, restarting the browser, or refreshing agent configuration.
 
 ## Security Notes
 
