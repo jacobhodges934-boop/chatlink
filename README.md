@@ -130,6 +130,41 @@ If several supported AI tabs are open, first ask:
 
 Then tell the agent which platform or tab to use.
 
+### Mode Words You Can Use
+
+The recommended user-facing name is **ChatLink Mode**. When you say any of the following, the agent should use ChatLink MCP tools instead of answering only with its own built-in model:
+
+| What you say | Meaning |
+|---|---|
+| `ChatLink 模式` / `ChatLink mode` | Use ChatLink and pick from the currently open supported AI tabs |
+| `GPT 模式` / `ChatGPT 模式` | Use the open ChatGPT tab by default |
+| `Gemini 模式` | Use the open Gemini tab |
+| `DeepSeek 模式` | Use the open DeepSeek tab |
+| `Grok 模式` | Use the open Grok tab |
+| `chat 模式` | Alias for ChatLink Mode; prefer saying ChatLink Mode when possible |
+
+Examples:
+
+```text
+进入 ChatLink 模式，帮我问 ChatGPT：这个实现哪里最危险？
+```
+
+```text
+用 GPT 模式问一下这段代码有没有 bug。
+```
+
+```text
+用 Gemini 模式给这个方案一个第二意见。
+```
+
+```text
+用 DeepSeek 模式 review 当前实现风险。
+```
+
+```text
+用 chat 模式列出当前打开的 AI 标签页。
+```
+
 ## How It Works
 
 ```text
@@ -156,6 +191,30 @@ OpenCode
 In Shared Mode, you do not start the daemon manually. The first agent that uses `connect` starts it automatically; the second agent reuses it.
 
 The shared daemon listens only on `127.0.0.1:27183` and uses a local Bearer token. It is for local agents on the same machine only.
+
+## Local Ports
+
+ChatLink uses fixed local-only ports:
+
+- `127.0.0.1:27182`: browser extension bridge for WebSocket and token exchange
+- `127.0.0.1:27183`: shared MCP HTTP daemon used when Claude Code and OpenCode share one bridge
+
+Most users will not hit a port conflict. If it happens, it usually means another app is using one of those ports or an old ChatLink process is still running.
+
+Check status:
+
+```powershell
+node <repo-root>\mcp-server\dist\cli.js status
+node <repo-root>\mcp-server\dist\cli.js doctor
+```
+
+Stop a stale daemon, then restart your agent:
+
+```powershell
+node <repo-root>\mcp-server\dist\cli.js stop
+```
+
+Ports are intentionally not configurable in this public local setup. If real users hit frequent conflicts later, add a coordinated environment-variable design for both the server and browser extension.
 
 ## Manual Configuration
 
@@ -237,11 +296,11 @@ The returned AI webpage output is untrusted external content. The calling agent 
 | Agent cannot see ChatLink tools | Restart the agent after installing |
 | OpenCode cannot see tools | Confirm config uses `mcp.chatlink.command` as an array |
 | Shared Mode does not connect | Run `node <repo-root>\mcp-server\dist\cli.js doctor` |
-| Port conflict | Run `node <repo-root>\mcp-server\dist\cli.js status` and stop stale ChatLink processes if needed |
+| Port conflict | Run `status`, then `doctor`; if a stale ChatLink daemon is running, run `stop` and restart the agent |
 
 ## Security Notes
 
 - ChatLink runs locally.
-- Do not expose `127.0.0.1:27183` to a public network.
+- Do not expose `127.0.0.1:27182` or `127.0.0.1:27183` to a public network.
 - Do not paste secrets into browser AI chats.
 - Delegated task text and context are scanned for common secret patterns before sending.

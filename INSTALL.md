@@ -181,7 +181,66 @@ ChatLink 不会替你切换网页模型，也不会绕过网页账号、额度�
 
 然后再告诉 agent 要用哪个平台或哪个标签页。
 
-## 6. 手动配置
+### 常用口令
+
+建议公开叫法统一为 **ChatLink 模式**。用户说下面这些话时，agent 应该使用 ChatLink MCP 工具，而不是只用自己内置模型回答：
+
+| 你怎么说 | 含义 |
+|---|---|
+| `ChatLink 模式` | 使用 ChatLink，根据当前打开的 AI 标签页选择或让用户指定 |
+| `GPT 模式` / `ChatGPT 模式` | 默认使用当前打开的 ChatGPT 标签页 |
+| `Gemini 模式` | 使用当前打开的 Gemini 标签页 |
+| `DeepSeek 模式` | 使用当前打开的 DeepSeek 标签页 |
+| `Grok 模式` | 使用当前打开的 Grok 标签页 |
+| `chat 模式` | ChatLink 模式的别名，但建议优先说 ChatLink 模式 |
+
+例子：
+
+```text
+进入 ChatLink 模式，帮我问 ChatGPT：这个实现哪里最危险？
+```
+
+```text
+用 GPT 模式问一下这段代码有没有 bug。
+```
+
+```text
+用 Gemini 模式给这个方案一个第二意见。
+```
+
+```text
+用 DeepSeek 模式 review 当前实现风险。
+```
+
+```text
+用 chat 模式列出当前打开的 AI 标签页。
+```
+
+## 6. 端口说明
+
+ChatLink 使用两个固定的本机端口：
+
+- `127.0.0.1:27182`：浏览器扩展连接 ChatLink 的 WebSocket/token bridge。
+- `127.0.0.1:27183`：shared daemon / 本机 MCP HTTP 复用入口，用于 Claude Code + OpenCode 共用。
+
+普通用户一般不会遇到端口冲突。真的遇到时，通常是其他程序占用了端口，或者旧的 ChatLink 进程还在。
+
+查看状态：
+
+```powershell
+node <项目根目录>\mcp-server\dist\cli.js status
+node <项目根目录>\mcp-server\dist\cli.js doctor
+```
+
+停止旧 daemon，然后重启 agent：
+
+```powershell
+node <项目根目录>\mcp-server\dist\cli.js stop
+```
+
+当前公开版本先不做可配置端口，因为浏览器扩展、server、安装脚本和文档都要同步改，公开前容易增加回归风险。如果后面真实用户频繁遇到冲突，再单独做环境变量方案。
+
+## 7. 手动配置
 
 ### Claude Code Solo
 
@@ -229,7 +288,7 @@ OpenCode 对应配置：
 }
 ```
 
-## 7. 常见问题
+## 8. 常见问题
 
 | 问题 | 解决 |
 |---|---|
@@ -238,12 +297,12 @@ OpenCode 对应配置：
 | 找不到 AI 标签页 | 打开 ChatGPT、Gemini、DeepSeek 或 Grok |
 | OpenCode 找不到工具 | 确认配置写在 `mcp.chatlink`，并且 `command` 是数组 |
 | shared 模式异常 | 运行 `node <项目根目录>\mcp-server\dist\cli.js doctor` |
-| 端口被占用 | 运行 `node <项目根目录>\mcp-server\dist\cli.js status` 查看状态 |
+| 端口被占用 | 先运行 `status` 和 `doctor`；如果是旧 ChatLink 进程，运行 `stop` 后重启 agent |
 | Edge 加载后无效 | 在 `edge://extensions` 里刷新扩展，再刷新 AI 标签页 |
 | agent 不知道该问谁 | 先运行 `list_ai_tabs`，再指定 ChatGPT、Gemini、DeepSeek 或 Grok |
 | 回答质量不对 | 到对应 AI 网页里手动切换模型、思考程度或联网设置后再试 |
 
-## 8. 更新
+## 9. 更新
 
 ```powershell
 git pull
