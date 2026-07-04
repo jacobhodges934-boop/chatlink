@@ -144,7 +144,44 @@ Chrome 和 Edge 使用同一个扩展目录。ChatLink 是 Chromium Manifest V3 
 
 能看到扩展连接成功和 AI 标签页列表，就说明可用。
 
-## 5. 手动配置
+## 5. 平时怎么用
+
+使用 ChatLink 前，本地浏览器里必须打开并登录对应 AI 网页。你想用哪个模型、思考程度、联网/深度思考等设置，就先在网页里自己选好：
+
+- ChatGPT：打开 `chatgpt.com`，在页面里选择模型和思考程度。
+- Gemini：打开 `gemini.google.com`，在页面里选择模型和设置。
+- DeepSeek：打开 `chat.deepseek.com`，在页面里选择模型和设置。
+- Grok：打开 `grok.com`，在页面里选择模型和设置。
+
+ChatLink 不会替你切换网页模型，也不会绕过网页账号、额度或订阅限制。它做的是让 Claude Code 或 OpenCode 能读这个网页、向这个网页发消息、拿回回复。
+
+可以直接对 Claude Code 或 OpenCode 这样说：
+
+```text
+用 ChatLink 问一下 ChatGPT：这段代码有没有明显 bug？
+```
+
+```text
+用 ChatLink 把当前问题发给 GPT，让它给一个第二意见。
+```
+
+```text
+使用 ChatLink 读取我当前 ChatGPT 标签页的对话，总结一下它刚才的建议。
+```
+
+```text
+用 ChatLink 把这个任务交给 DeepSeek：请从实现风险角度 review 当前方案。
+```
+
+如果同时打开了多个 AI 标签页，先说：
+
+```text
+用 ChatLink 列出我当前打开的 AI 标签页
+```
+
+然后再告诉 agent 要用哪个平台或哪个标签页。
+
+## 6. 手动配置
 
 ### Claude Code Solo
 
@@ -192,7 +229,7 @@ OpenCode 对应配置：
 }
 ```
 
-## 6. 常见问题
+## 7. 常见问题
 
 | 问题 | 解决 |
 |---|---|
@@ -203,8 +240,10 @@ OpenCode 对应配置：
 | shared 模式异常 | 运行 `node <项目根目录>\mcp-server\dist\cli.js doctor` |
 | 端口被占用 | 运行 `node <项目根目录>\mcp-server\dist\cli.js status` 查看状态 |
 | Edge 加载后无效 | 在 `edge://extensions` 里刷新扩展，再刷新 AI 标签页 |
+| agent 不知道该问谁 | 先运行 `list_ai_tabs`，再指定 ChatGPT、Gemini、DeepSeek 或 Grok |
+| 回答质量不对 | 到对应 AI 网页里手动切换模型、思考程度或联网设置后再试 |
 
-## 7. 更新
+## 8. 更新
 
 ```powershell
 git pull

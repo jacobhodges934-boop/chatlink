@@ -93,6 +93,43 @@ Then:
 
 If the extension is connected and the AI tab appears, ChatLink is ready.
 
+## Use ChatLink From Your Agent
+
+Before asking Claude Code or OpenCode to use ChatLink, keep the target AI page open in Chrome or Edge:
+
+- ChatGPT: open `chatgpt.com` and choose the model or thinking level you want in the page
+- Gemini: open `gemini.google.com` and choose the model/settings you want in the page
+- DeepSeek: open `chat.deepseek.com` and choose the model/settings you want in the page
+- Grok: open `grok.com` and choose the model/settings you want in the page
+
+ChatLink does not change the web product's model, thinking level, account, or quota. Set those in the AI webpage yourself, then ask the agent naturally.
+
+Example prompts for Claude Code or OpenCode:
+
+```text
+用 ChatLink 问一下 ChatGPT：这段代码有没有明显 bug？
+```
+
+```text
+让 ChatLink 把当前问题发给 Gemini，让它给一个第二意见。
+```
+
+```text
+使用 ChatLink 读取我当前 ChatGPT 标签页的对话，总结一下它刚才的建议。
+```
+
+```text
+用 ChatLink 把这个任务交给 DeepSeek：请从实现风险角度 review 当前方案。
+```
+
+If several supported AI tabs are open, first ask:
+
+```text
+用 ChatLink 列出我当前打开的 AI 标签页
+```
+
+Then tell the agent which platform or tab to use.
+
 ## How It Works
 
 ```text
