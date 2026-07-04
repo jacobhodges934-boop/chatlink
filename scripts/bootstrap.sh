@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# ChatLink remote bootstrap — one-liner installer
+# ChatLink remote bootstrap - one-liner installer
 # Usage: curl -fsSL https://raw.githubusercontent.com/jacobhodges934-boop/chatlink/master/scripts/bootstrap.sh | bash -s -- --client opencode
+# Usage: curl -fsSL https://raw.githubusercontent.com/jacobhodges934-boop/chatlink/master/scripts/bootstrap.sh | bash -s -- --client shared
 set -e
 
 CLIENT="${1:-claude}"
@@ -9,7 +10,7 @@ REPO="https://github.com/jacobhodges934-boop/chatlink.git"
 DIR="$HOME/chatlink"
 
 echo ""
-echo "  ChatLink Bootstrap  →  $CLIENT"
+echo "  ChatLink Bootstrap  ->  $CLIENT"
 echo "  ================================"
 echo ""
 
@@ -33,6 +34,6 @@ echo "Configuring for $CLIENT..."
 bash "$DIR/scripts/install.sh" --client "$CLIENT"
 
 echo ""
-echo "  All done. Load the extension and restart $CLIENT."
-echo "  Then run: 使用 ChatLink 检查扩展状态"
+echo "  All done. Load the extension and restart the configured agent."
+echo "  Then ask your agent to check ChatLink extension status."
 echo ""

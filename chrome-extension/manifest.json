@@ -3,7 +3,7 @@
   "minimum_chrome_version": "116",
   "name": "ChatLink",
   "version": "0.5.0",
-  "description": "Connect Claude Code to supported AI chat tabs for secure, bidirectional reading, sending, and task delegation.",
+  "description": "Connect Claude Code or OpenCode to ChatGPT, Gemini, DeepSeek, and Grok tabs for local reading, sending, and task delegation.",
   "permissions": [
     "tabs",
     "scripting",
@@ -37,14 +37,9 @@
       "matches": [
         "https://chat.openai.com/*",
         "https://chatgpt.com/*",
-        "https://claude.ai/*",
         "https://gemini.google.com/*",
-        "https://notebooklm.google.com/*",
         "https://grok.com/*",
-        "https://chat.deepseek.com/*",
-        "https://chat.mistral.ai/*",
-        "https://perplexity.ai/*",
-        "https://www.perplexity.ai/*"
+        "https://chat.deepseek.com/*"
       ],
       "js": ["content-scripts/extractor.js"],
       "run_at": "document_idle"

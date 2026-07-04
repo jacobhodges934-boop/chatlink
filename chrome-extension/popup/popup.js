@@ -7,25 +7,17 @@ const reconnectBtn = document.getElementById("reconnectBtn");
 const AI_HOSTNAMES = new Set([
   "chat.openai.com",
   "chatgpt.com",
-  "claude.ai",
   "gemini.google.com",
   "grok.com",
   "chat.deepseek.com",
-  "chat.mistral.ai",
-  "perplexity.ai",
-  "www.perplexity.ai",
 ]);
 
 const PLATFORM_NAMES = {
   "chat.openai.com": "ChatGPT",
   "chatgpt.com": "ChatGPT",
-  "claude.ai": "Claude",
   "gemini.google.com": "Gemini",
   "grok.com": "Grok",
   "chat.deepseek.com": "DeepSeek",
-  "chat.mistral.ai": "Mistral",
-  "perplexity.ai": "Perplexity",
-  "www.perplexity.ai": "Perplexity",
 };
 
 async function checkConnection() {
@@ -60,7 +52,7 @@ async function loadTabs() {
     .map((tab) => {
       const host = new URL(tab.url).hostname;
       const platform = PLATFORM_NAMES[host] ?? host;
-      const title = tab.title?.replace(/ - (ChatGPT|Claude|Gemini|Grok|DeepSeek|Mistral).*/, "") ?? "";
+      const title = tab.title?.replace(/ - (ChatGPT|Gemini|Grok|DeepSeek).*/, "") ?? "";
       return `
         <div class="tab-item" data-tab-id="${tab.id}" data-window-id="${tab.windowId}">
           <span class="platform-badge">${platform}</span>

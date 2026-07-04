@@ -1,117 +1,129 @@
 # ChatLink 安装指南
 
-3 分钟把 ChatLink 跑起来，支持 **Claude Code / OpenCode / Cursor**。
+本项目对外只支持：
+
+- Agent：Claude Code、OpenCode
+- AI 平台：ChatGPT、Gemini、DeepSeek、Grok
 
 ## 前提
 
 - Node.js 18+
 - Chrome 116+ 或 Edge 116+
-- 至少一个 AI 对话标签页已登录（ChatGPT / Gemini / DeepSeek / Grok 等）
+- 已安装 Claude Code 或 OpenCode
+- 至少打开并登录一个 AI 标签页：ChatGPT、Gemini、DeepSeek 或 Grok
 
-## 一键安装
+## 推荐安装
 
-### Windows（PowerShell）：
+在项目根目录运行：
 
 ```powershell
-# Claude Code
-.\scripts\install.ps1
+cd C:\path\to\chatlink
+```
 
-# OpenCode
+### 只有 Claude Code
+
+```powershell
+.\scripts\install.ps1 -Client claude
+```
+
+Claude Code 会通过 stdio 直接启动 ChatLink。
+
+### 只有 OpenCode
+
+```powershell
 .\scripts\install.ps1 -Client opencode
-
-# Cursor
-.\scripts\install.ps1 -Client cursor
 ```
 
-### macOS / Linux：
+OpenCode 会通过 local MCP command 直接启动 ChatLink。
 
-```bash
-# Claude Code
-bash scripts/install.sh
+### Claude Code + OpenCode 都要用
 
-# OpenCode
-bash scripts/install.sh --client opencode
-
-# Cursor
-bash scripts/install.sh --client cursor
+```powershell
+.\scripts\install.ps1 -Client shared
 ```
 
-脚本自动完成：环境检测 → 安装依赖 → 构建 → 写入 MCP 配置 → 打开扩展管理页面。
+两边都会配置为 `connect` 模式。谁先启动，谁自动拉起 shared daemon；后启动的 agent 复用同一个 daemon。用户不需要手动先启动 daemon。
 
-## 手动安装
+## 加载浏览器扩展
 
-### 第一步：构建 MCP Server
+1. 打开 `chrome://extensions` 或 `edge://extensions`。
+2. 开启开发者模式。
+3. 点击“加载已解压的扩展程序”。
+4. 选择：
 
-```bash
-git clone https://github.com/jacobhodges934-boop/chatlink.git
-cd chatlink/mcp-server
-npm install
-npm run build
+```text
+<项目根目录>\chrome-extension
 ```
 
-### 第二步：加载扩展
+## 验证
 
-**Chrome** — 打开 `chrome://extensions` → 开启**开发者模式** → **加载已解压的扩展程序** → 选择 `chrome-extension` 文件夹
+1. 打开 ChatGPT、Gemini、DeepSeek 或 Grok 标签页。
+2. 重启 Claude Code 或 OpenCode。
+3. 对 agent 说：
 
-**Edge** — 打开 `edge://extensions` → 开启**开发人员模式** → **加载解压缩的扩展** → 选择 `chrome-extension` 文件夹
-
-> 同一时间只有一个浏览器能连接到 ChatLink。
-
-### 第三步：配置 AI Coding Agent
-
-**Claude Code：**
-```bash
-claude mcp add chatlink -- node "/path/to/chatlink/mcp-server/dist/index.js"
+```text
+使用 ChatLink 检查扩展状态
 ```
 
-**OpenCode** — 写入 `~/.config/opencode/opencode.json`：
+4. 再说：
+
+```text
+用 ChatLink 列出我当前打开的 AI 标签页
+```
+
+能看到扩展连接成功和 AI 标签页列表，就说明可用。
+
+## 手动配置
+
+### Claude Code Solo
+
+```powershell
+claude mcp add chatlink -- node "<项目根目录>\mcp-server\dist\index.js"
+```
+
+### OpenCode Solo
+
+写入 `%USERPROFILE%\.config\opencode\opencode.json`：
+
 ```json
 {
   "mcpServers": {
     "chatlink": {
       "type": "local",
       "command": "node",
-      "args": ["/path/to/chatlink/mcp-server/dist/index.js"]
+      "args": ["C:\\path\\to\\chatlink\\mcp-server\\dist\\index.js"]
     }
   }
 }
 ```
 
-**Cursor** — 写入 `~/.cursor/mcp.json`（Windows: `%USERPROFILE%\.cursor\mcp.json`）：
-```json
-{
-  "mcpServers": {
-    "chatlink": {
-      "command": "node",
-      "args": ["/path/to/chatlink/mcp-server/dist/index.js"]
-    }
-  }
-}
+### Shared Mode
+
+Claude Code 和 OpenCode 都配置为：
+
+```text
+node <项目根目录>\mcp-server\dist\cli.js connect
 ```
 
-### 第四步：验证
-
-重启 coding agent，然后：
-
-```
-使用 ChatLink 检查扩展状态
-用 ChatLink 列出我当前打开的 AI 标签页
-```
+`connect` 会自动启动或复用本机 shared daemon。
 
 ## 常见问题
 
 | 问题 | 解决 |
-|------|------|
-| 扩展显示 OFF | 刷新 AI 标签页，或重新加载扩展 |
-| MCP 工具不可用 | 确认已重启 agent，检查 MCP 配置路径是否正确 |
-| 发送消息失败 | 确认 AI 网站已登录且输入框可见 |
-| 端口被占用 | 关闭其他 ChatLink 进程 |
+|---|---|
+| 扩展显示 OFF | 重新加载扩展，刷新 AI 标签页，再检查状态 |
+| 工具不可用 | 重启 agent，确认 MCP 配置路径正确 |
+| 找不到 AI 标签页 | 打开 ChatGPT、Gemini、DeepSeek 或 Grok |
+| shared 模式异常 | 运行 `node <项目根目录>\mcp-server\dist\cli.js doctor` |
+| 端口被占用 | 运行 `node <项目根目录>\mcp-server\dist\cli.js status` 查看状态 |
 
 ## 更新
 
-```bash
+```powershell
 git pull
-cd mcp-server && npm run build
+cd mcp-server
+npm install
+npm run build
 ```
 
-然后在 `chrome://extensions` / `edge://extensions` 刷新扩展，并刷新 AI 标签页。
+然后在 `chrome://extensions` 或 `edge://extensions` 刷新扩展，并刷新 AI 标签页。

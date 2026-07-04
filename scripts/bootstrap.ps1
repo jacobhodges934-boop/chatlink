@@ -1,13 +1,14 @@
-# ChatLink remote bootstrap — one-liner installer (Windows)
+# ChatLink remote bootstrap - one-liner installer (Windows)
 # Usage: irm https://raw.githubusercontent.com/jacobhodges934-boop/chatlink/master/scripts/bootstrap.ps1 | iex
 # Or:    irm ... | iex; Install-ChatLink -Client opencode
+# Or:    irm ... | iex; Install-ChatLink -Client shared
 param([string]$Client = "claude")
 
 $ErrorActionPreference = "Stop"
 $repo = "https://github.com/jacobhodges934-boop/chatlink.git"
 $dir = "$env:USERPROFILE\chatlink"
 
-Write-Host "`n  ChatLink Bootstrap  →  $Client" -ForegroundColor Cyan
+Write-Host "`n  ChatLink Bootstrap  ->  $Client" -ForegroundColor Cyan
 Write-Host "  ================================`n" -ForegroundColor Cyan
 
 if (Test-Path "$dir\.git") {
@@ -27,5 +28,5 @@ Pop-Location
 Write-Host "Configuring for $Client..." -ForegroundColor Yellow
 & "$dir\scripts\install.ps1" -Client $Client
 
-Write-Host "`n  All done. Load the extension and restart $Client." -ForegroundColor Green
-Write-Host "  Then run: 使用 ChatLink 检查扩展状态`n" -ForegroundColor White
+Write-Host "`n  All done. Load the extension and restart the configured agent." -ForegroundColor Green
+Write-Host "  Then ask your agent to check ChatLink extension status.`n" -ForegroundColor White

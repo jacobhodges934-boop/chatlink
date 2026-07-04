@@ -20,14 +20,13 @@ const VERSION = "1.0.0";
 const MAX_LOG_ENTRIES = 200;
 
 const AI_HOSTNAMES = new Set([
-  "chat.openai.com","chatgpt.com","claude.ai","gemini.google.com","notebooklm.google.com",
-  "grok.com","chat.deepseek.com","chat.mistral.ai","perplexity.ai","www.perplexity.ai",
+  "chat.openai.com","chatgpt.com","gemini.google.com",
+  "grok.com","chat.deepseek.com",
 ]);
 
 const PLATFORM_NAMES = {
-  "chat.openai.com":"ChatGPT","chatgpt.com":"ChatGPT","claude.ai":"Claude",
-  "gemini.google.com":"Gemini","notebooklm.google.com":"NotebookLM","grok.com":"Grok","chat.deepseek.com":"DeepSeek",
-  "chat.mistral.ai":"Mistral","perplexity.ai":"Perplexity","www.perplexity.ai":"Perplexity",
+  "chat.openai.com":"ChatGPT","chatgpt.com":"ChatGPT",
+  "gemini.google.com":"Gemini","grok.com":"Grok","chat.deepseek.com":"DeepSeek",
 };
 
 let ws = null, reconnectTimer = null, pingTimer = null, connected = false;
@@ -99,9 +98,6 @@ function platformForUrl(url) {
     parsed = new URL(url);
   } catch (e) {
     return "";
-  }
-  if (parsed.hostname === "notebooklm.google.com" || (parsed.hostname === "gemini.google.com" && (parsed.pathname === "/notebook" || parsed.pathname.startsWith("/notebook/")))) {
-    return "NotebookLM";
   }
   const host = parsed.hostname;
   return PLATFORM_NAMES[host] ?? host;
@@ -532,7 +528,7 @@ async function handleSendMessage(requestId, targetTabId, text, platform, operati
       const tabs = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
       tab = tabs.find(t => isSupportedAiChatUrl(t.url));
       if (!tab) {
-        sendError(requestId, "background.send_message.find_tab", "No active AI chat tab. Open ChatGPT/Gemini/Claude first."); return;
+        sendError(requestId, "background.send_message.find_tab", "No active AI chat tab. Open ChatGPT, Gemini, DeepSeek, or Grok first."); return;
       }
     }
     if (!tab?.id) { sendError(requestId, "background.send_message.find_tab", "Tab not found."); return; }
@@ -555,7 +551,7 @@ async function handleSendMessage(requestId, targetTabId, text, platform, operati
       } catch (e) {
         const msg = e instanceof Error ? e.message : String(e);
         if (msg.includes("Receiving end does not exist") || msg.includes("Could not establish connection")) {
-          throw new Error("Chat page not ready — refresh the ChatGPT/Gemini tab and try again.");
+          throw new Error("Chat page not ready — refresh the ChatGPT, Gemini, DeepSeek, or Grok tab and try again.");
         }
         throw e;
       }

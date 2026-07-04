@@ -236,7 +236,7 @@ function registerTools(server: McpServer) {
   // ── list_ai_tabs ──────────────────────────────────────────────────────────
   server.tool(
     "list_ai_tabs",
-    "List all open browser tabs that contain AI chat applications (ChatGPT, Claude, Gemini, Grok, DeepSeek, Mistral, Perplexity). Use this to see what AI chats are currently open before pulling context.",
+    "List open ChatGPT, Gemini, DeepSeek, and Grok tabs. Use this to see which supported AI chats are currently open before pulling context.",
     {},
     async () => {
       if (!bridge.isConnected()) {
@@ -251,7 +251,7 @@ function registerTools(server: McpServer) {
             content: [
               {
                 type: "text",
-                text: "No AI chat tabs are currently open. Open ChatGPT, Claude, Gemini, Grok, DeepSeek, or Mistral in your browser and try again.",
+                text: "No supported AI chat tabs are currently open. Open ChatGPT, Gemini, DeepSeek, or Grok in your browser and try again.",
               },
             ],
           };
@@ -279,7 +279,7 @@ function registerTools(server: McpServer) {
   // ── get_chat_context ────────────────────────────────────────────────────
   server.tool(
     "get_chat_context",
-    "Pull the full conversation from an AI chat tab (ChatGPT, Claude, Gemini, Grok, DeepSeek, Mistral). If no tabId is provided it auto-selects the most recently active AI chat tab. Returns a structured transcript of the conversation you can use as context.",
+    "Pull the full conversation from a supported AI chat tab (ChatGPT, Gemini, DeepSeek, or Grok). If no tabId is provided it auto-selects the most recently active supported AI chat tab. Returns a structured transcript of the conversation you can use as context.",
     {
       tabId: z
         .number()
@@ -411,93 +411,6 @@ function registerTools(server: McpServer) {
     }
   );
 
-  // ── get_claude_artifacts ────────────────────────────────────────────────
-  server.tool(
-    "get_claude_artifacts",
-    "Extract Claude artifacts from a claude.ai tab — JSX/React components, Markdown documents, HTML pages, code files, or Research process steps. Only works when the tab is on claude.ai and the artifact/research panel is open. If no tabId is provided it auto-selects the most recently active claude.ai tab. Returns each artifact's type, title, and full source content.",
-    {
-      tabId: z
-        .number()
-        .optional()
-        .describe(
-          "Specific browser tab ID to pull artifacts from (get this from list_ai_tabs). Omit to auto-select the active claude.ai tab."
-        ),
-      filterType: z
-        .string()
-        .optional()
-        .describe(
-          "Only return artifacts of this type (e.g. 'jsx', 'md', 'html', 'svg', 'research'). Omit to return all artifacts."
-        ),
-      includeLinks: z
-        .boolean()
-        .optional()
-        .default(false)
-        .describe(
-          "For research artifacts: also extract source URLs. WARNING: this can return 100+ links and flood context. Consider saveToFile=true instead."
-        ),
-      maxLinks: z
-        .number()
-        .optional()
-        .default(10)
-        .describe(
-          "Max URLs to return when includeLinks=true. Default: 10. Use saveToFile=true to get all links written to a file instead."
-        ),
-    },
-    async ({ tabId, filterType, includeLinks, maxLinks }) => {
-      if (!bridge.isConnected()) {
-        return notConnectedError("get_claude_artifacts.preflight");
-      }
-
-      try {
-        const result = await bridge.getArtifacts(tabId, includeLinks ?? false, maxLinks ?? 10);
-
-        let artifacts = result.artifacts;
-
-        if (filterType) {
-          const filter = filterType.toLowerCase();
-          artifacts = artifacts.filter((a) => a.type.toLowerCase() === filter);
-        }
-
-        if (artifacts.length === 0) {
-          const note = result.note ?? (filterType
-            ? `No artifacts of type "${filterType}" found.`
-            : "No artifacts found.");
-          return {
-            content: [{ type: "text", text: note }],
-          };
-        }
-
-        if (filterType === "research" && includeLinks && artifacts.length > 0) {
-          const content = artifacts[0].content;
-          const urlMatch = content.match(/SOURCE_URLS_TOTAL:(\d+)\n(.*)/s);
-
-          if (urlMatch) {
-            const totalUrls = parseInt(urlMatch[1], 10);
-            const urlLines = urlMatch[2].split("\n").filter((line) => line.startsWith("http"));
-
-            const text = `**Research Sources** (showing ${urlLines.length}/${totalUrls})\n\n${urlLines.join("\n")}`;
-            return {
-              content: [{ type: "text", text }],
-            };
-          }
-        }
-
-        const header = `## Claude Artifacts\n**Source:** ${result.url}\n**Captured:** ${result.extractedAt}\n**Count:** ${artifacts.length}\n\n---\n\n`;
-
-        const sections = artifacts.map((a, i) => {
-          const fence = "```";
-          return `### Artifact ${i + 1}: ${a.title}\n**Type:** ${a.type}\n\n${fence}${a.type}\n${a.content}\n${fence}`;
-        });
-
-        return {
-          content: [{ type: "text", text: header + sections.join("\n\n---\n\n") }],
-        };
-      } catch (err) {
-        return toolError(err, "get_claude_artifacts");
-      }
-    }
-  );
-
   // ── extension_status ────────────────────────────────────────────────────
   server.tool(
     "extension_status",
@@ -543,7 +456,7 @@ function registerTools(server: McpServer) {
   // ── send_chat_message ────────────────────────────────────────────────────
   server.tool(
     "send_chat_message",
-    "Send a message into an AI chat input box and optionally click submit. Supports ChatGPT, Claude, Gemini, NotebookLM, Grok, DeepSeek, Mistral, Perplexity. If no tabId is provided it auto-selects the most recently active AI chat tab.",
+    "Send a message into a supported AI chat input box and optionally click submit. Supports ChatGPT, Gemini, DeepSeek, and Grok. If no tabId is provided it auto-selects the most recently active supported AI chat tab.",
     {
       text: z
         .string()
@@ -600,9 +513,9 @@ function registerTools(server: McpServer) {
   // ── delegate_coding_task ──────────────────────────────────────────────────
   server.tool(
     "delegate_coding_task",
-    "Send a coding task to an AI chat, wait for complete response, return only the new assistant reply. Combines find-tab + send + poll + read into one call.",
+    "Send a coding task to ChatGPT, Gemini, DeepSeek, or Grok; wait for the complete response; return only the new assistant reply. Combines find-tab + send + poll + read into one call.",
     {
-      platform: z.enum(["chatgpt","gemini","notebooklm","claude","deepseek","grok","mistral","perplexity"]).describe("AI platform to target"),
+      platform: z.enum(["chatgpt","gemini","deepseek","grok"]).describe("Supported AI platform to target"),
       task: z.string().min(1).describe("The coding task. Be specific about files and expected output."),
       tabId: z.number().optional().describe("Specific tab ID. Omit to auto-select by platform."),
       context: z.string().optional().describe("Optional context: file contents, error logs, git diff."),
