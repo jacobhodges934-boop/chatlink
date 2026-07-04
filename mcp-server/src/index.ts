@@ -306,7 +306,7 @@ function registerTools(server: McpServer) {
   // ── get_chat_context ────────────────────────────────────────────────────
   server.tool(
     "get_chat_context",
-    "Pull the full conversation from a supported AI chat tab (ChatGPT, Gemini, DeepSeek, or Grok). If no tabId is provided it auto-selects the most recently active supported AI chat tab. Returns a structured transcript of the conversation you can use as context.",
+    "Pull the structured conversation from a supported AI chat tab (ChatGPT, Gemini, DeepSeek, or Grok). If no tabId is provided it auto-selects the most recently active supported AI chat tab. Use this to read existing AI answers or inspect a current conversation.",
     {
       tabId: z
         .number()
@@ -373,7 +373,7 @@ function registerTools(server: McpServer) {
   // ── get_page_content ────────────────────────────────────────────────────
   server.tool(
     "get_page_content",
-    "Fetch the full readable text content from any browser tab — not just AI chats. Works on documentation pages, GitHub issues, articles, Stack Overflow, any URL. If no tabId is provided it reads the currently active tab. Strips nav/footer/sidebar noise and returns the main content.",
+    "Fetch the full readable text content from any browser tab — not just AI chats. Works on documentation pages, GitHub issues, articles, Stack Overflow, any URL. If structured chat extraction is incomplete or fails, use this as a fallback to read the visible AI page text. If no tabId is provided it reads the currently active tab.",
     {
       tabId: z
         .number()
@@ -547,7 +547,7 @@ function registerTools(server: McpServer) {
   // ── delegate_coding_task ──────────────────────────────────────────────────
   server.tool(
     "delegate_coding_task",
-    "Send a coding task to ChatGPT, Gemini, DeepSeek, or Grok; if the target tab is already generating, automatically wait until it is idle before sending; then wait for the complete response and return only the new assistant reply. Use this for user requests like 'ask GPT', 'GPT Mode', or 'ChatLink Mode'.",
+    "Send a coding task to ChatGPT, Gemini, DeepSeek, or Grok; if the target tab is already generating, automatically wait until it is idle before sending; then detect completion through generation-state and content-stability checks, re-read the final answer, and return only the new assistant reply. Use this for user requests like 'ask GPT', 'GPT Mode', or 'ChatLink Mode'.",
     {
       platform: z.enum(["chatgpt","gemini","deepseek","grok"]).describe("Supported AI platform to target"),
       task: z.string().min(1).describe("The coding task. Be specific about files and expected output."),

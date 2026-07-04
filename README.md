@@ -132,6 +132,8 @@ Then tell the agent which platform or tab to use.
 
 If the target AI page is already answering a previous question, ChatLink Mode should wait for that answer to finish before sending your new request. The agent should not ask you to decide whether to wait; `delegate_coding_task` handles that automatically. If waiting times out, open a fresh tab for that AI platform or manually stop the current webpage generation, then try again.
 
+After sending, ChatLink also reads the AI answer back automatically. The normal path uses `delegate_coding_task`: it watches browser generation signals, checks that the answer text has stopped changing, performs a final read, and returns the new assistant reply. If structured chat extraction ever looks incomplete or stale, ask the agent to read the page content from that same tab; ChatLink can fall back to `get_page_content` to capture the visible AI webpage text.
+
 ### Mode Words You Can Use
 
 The recommended user-facing name is **ChatLink Mode**. When you say any of the following, the agent should use ChatLink MCP tools instead of answering only with its own built-in model:
@@ -272,11 +274,11 @@ For OpenCode, the equivalent config is:
 |---|---|
 | `extension_status` | Checks whether the browser extension is connected |
 | `list_ai_tabs` | Lists open ChatGPT, Gemini, DeepSeek, and Grok tabs |
-| `get_chat_context` | Reads recent messages from an AI conversation |
+| `get_chat_context` | Reads structured messages from an AI conversation |
 | `send_chat_message` | Sends a message to an AI tab |
-| `delegate_coding_task` | Sends a task and waits for the new assistant response |
+| `delegate_coding_task` | Sends a task, waits for answer completion, and returns the new assistant response |
 | `list_tabs` | Lists readable browser tabs |
-| `get_page_content` | Reads text content from a browser tab |
+| `get_page_content` | Reads visible page text; useful as a fallback when structured chat extraction is incomplete |
 | `dom_dump` | Dumps bounded DOM diagnostics for adapter debugging |
 
 Supported public `delegate_coding_task.platform` values: `chatgpt`, `gemini`, `deepseek`, `grok`.

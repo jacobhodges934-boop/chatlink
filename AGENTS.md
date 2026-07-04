@@ -37,7 +37,9 @@ Recommended mapping:
 - To send a new task to a browser AI page, prefer `delegate_coding_task`.
 - `delegate_coding_task.task` is the exact message body sent to the AI page.
 - If the target tab is currently generating a previous answer, do not ask the user whether to wait. `delegate_coding_task` automatically waits for the page to become idle before sending.
+- `delegate_coding_task` also waits for the new AI answer to finish. It uses browser generation signals plus content-stability checks, then re-reads the final answer before returning.
 - Use `get_chat_context` only when the user asks to read, inspect, summarize, or monitor the current conversation.
+- If structured chat reading is incomplete, stale, or looks wrong, use `get_page_content` on the same tab as a fallback to read the visible AI page text.
 - Do not repeatedly call `delegate_coding_task` as a polling tool. That sends new messages and can pollute the AI chat.
 - `send_chat_message` is a low-level direct send tool. For normal user requests like "ask GPT" or "ChatLink mode", use `delegate_coding_task`.
 - If the user specifies a platform but no matching tab is open, tell the user to open and log in to that AI page in Chrome or Edge.
