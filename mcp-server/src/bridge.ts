@@ -7,7 +7,7 @@ import {
   ServerMessageSchema, ExtensionMessageSchema,
   AiTabsResultSchema, ChatResultSchema, PageResultSchema,
   ArtifactsResultSchema, SendMessageResultSchema, DomDumpResultSchema,
-  MAX_WS_FRAME_BYTES, PROTOCOL_VERSION,
+  MAX_WS_FRAME_BYTES, PROTOCOL_VERSION, SendTextSchema,
   type ServerMessage, type ExtensionMessage, type AiTab,
   type ChatContent, type PageContent, type ArtifactsContent, type DomDumpContent,
 } from "./protocol.js";
@@ -258,7 +258,22 @@ export class ExtensionBridge {
     });
   }
 
-    private handleIncomingFrame(data: unknown): void {
+  private rejectProtocolVersion(received: unknown): void {
+    const message = `Protocol version mismatch: received ${String(received ?? "missing")}, expected ${PROTOCOL_VERSION}.`;
+    process.stderr.write(`[ChatLink] ${message}\n`);
+    for (const [id, req] of this.pending) {
+      clearTimeout(req.timeout);
+      req.reject(this.makeError("PROTOCOL_VERSION_MISMATCH", "bridge.protocol", message, id, false));
+      this.pending.delete(id);
+    }
+    try {
+      this.client?.close(4001, "Protocol version mismatch");
+    } catch (err) {
+      process.stderr.write(`[ChatLink] Failed to close protocol-mismatched client: ${String(err)}\n`);
+    }
+  }
+
+  private handleIncomingFrame(data: unknown): void {
     // Step 1: Reject oversized frames
     const raw = typeof data === "string" ? data : Buffer.isBuffer(data) ? data.toString() : JSON.stringify(data);
     if (Buffer.byteLength(raw, "utf8") > MAX_WS_FRAME_BYTES) {
@@ -270,18 +285,20 @@ export class ExtensionBridge {
       process.stderr.write("[ChatLink] Ignoring unparseable frame: " + String(err) + "\n");
       return;
     }
-    const schemaResult = ExtensionMessageSchema.safeParse(parsed);
+    const parsedRecord = parsed && typeof parsed === "object" && !Array.isArray(parsed)
+      ? parsed as Record<string, unknown>
+      : null;
+    if (!parsedRecord || parsedRecord.protocolVersion !== PROTOCOL_VERSION) {
+      this.rejectProtocolVersion(parsedRecord?.protocolVersion);
+      return;
+    }
+    const schemaResult = ExtensionMessageSchema.safeParse(parsedRecord);
     if (!schemaResult.success) {
-      const rid = typeof parsed.requestId === "string" ? parsed.requestId : "?";
-      process.stderr.write("[ChatLink] Protocol validation failed (type=" + String(parsed.type) + ", requestId=" + rid + "): " + schemaResult.error.message + "\n");
+      const rid = typeof parsedRecord.requestId === "string" ? parsedRecord.requestId : "?";
+      process.stderr.write("[ChatLink] Protocol validation failed (type=" + String(parsedRecord.type) + ", requestId=" + rid + "): " + schemaResult.error.message + "\n");
       return;
     }
     const msg = schemaResult.data;
-    if (parsed.protocolVersion !== undefined && parsed.protocolVersion !== PROTOCOL_VERSION) {
-      process.stderr.write("[ChatLink] Protocol version mismatch: got " + parsed.protocolVersion + ", expected " + PROTOCOL_VERSION + "\n");
-      try { this.client?.close(4001, "Protocol version mismatch"); } catch {}
-      return;
-    }
     if (msg.type === "connected") {
       process.stderr.write("ChatLink extension connected (v" + msg.version + ")" + "\n");
       return;
@@ -376,21 +393,29 @@ private handleExtensionMessage(msg: ExtensionMessage) {
     return code === "CONTENT_SCRIPT_MISSING" || code === "SUBMISSION_NOT_CONFIRMED" || code === "TAB_NOT_FOUND";
   }
 
-  private validateOutgoing(msg: Record<string, unknown>): void {
+  private validateOutgoing(msg: Record<string, unknown>): ServerMessage {
     const result = ServerMessageSchema.safeParse(msg);
     if (!result.success) {
-      process.stderr.write("[ChatLink] Outgoing message validation warning (type=" + String(msg.type) + "): " + result.error.message + "\n");
+      throw this.makeError(
+        "INVALID_PROTOCOL_MESSAGE",
+        "bridge.validateOutgoing",
+        "Outgoing protocol validation failed for " + String(msg.type) + ".",
+        typeof msg.requestId === "string" ? msg.requestId : undefined,
+        false,
+        { zodError: result.error.format() }
+      );
     }
+    return result.data;
   }
 
-  private send(msg: ServerMessage) {
-    this.validateOutgoing(msg as unknown as Record<string, unknown>);
+  private send(msg: Record<string, unknown>) {
+    const validated = this.validateOutgoing({ ...msg, protocolVersion: PROTOCOL_VERSION });
     if (this.state !== "ready" || !this.wss) {
       throw this.makeError(
         "BRIDGE_NOT_READY",
         "bridge.send",
         "Bridge server is not ready yet.",
-        msg.requestId,
+        typeof msg.requestId === "string" ? msg.requestId : undefined,
         true,
         { state: this.state }
       );
@@ -400,11 +425,11 @@ private handleExtensionMessage(msg: ExtensionMessage) {
         "EXTENSION_DISCONNECTED",
         "bridge.send",
         "Chrome/Edge browser extension is not connected. Make sure the ChatLink extension is installed and enabled.",
-        msg.requestId,
+        typeof msg.requestId === "string" ? msg.requestId : undefined,
         true
       );
     }
-    this.client.send(JSON.stringify(msg));
+    this.client.send(JSON.stringify(validated));
   }
 
   private makeRequestId(): string {
@@ -438,7 +463,7 @@ private handleExtensionMessage(msg: ExtensionMessage) {
       });
 
       try {
-        this.send({ ...msg, requestId } as unknown as ServerMessage);
+        this.send({ ...msg, requestId });
       } catch (err) {
         clearTimeout(timeout);
         this.pending.delete(requestId);
@@ -504,6 +529,17 @@ private handleExtensionMessage(msg: ExtensionMessage) {
   }
 
   async sendChatMessage(text: string, tabId?: number, platform?: string, confirmation: "dispatch" | "confirmed" = "confirmed", operationId?: string, startNewChat = false): Promise<{ success: boolean; platform?: string; method?: string; confirmationSignal?: string }> {
+    const textResult = SendTextSchema.safeParse(text);
+    if (!textResult.success) {
+      throw this.makeError(
+        "INVALID_REQUEST",
+        "bridge.sendChatMessage",
+        "Message text is empty or exceeds the ChatLink wire limit.",
+        undefined,
+        false,
+        { zodError: textResult.error.format() }
+      );
+    }
     const opId = operationId || randomBytes(16).toString("hex");
     const result = await this.request(
       { type: "send_message", tabId, text, platform, operationId: opId, confirmation, startNewChat },

@@ -22,11 +22,11 @@ import { spawn } from "node:child_process";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { resolveToken } from "./config.js";
+import { SERVER_VERSION } from "./version.js";
 
 const HTTP_PORT = 27183;
 const HEALTH_URL = `http://127.0.0.1:${HTTP_PORT}/health`;
 const MCP_URL = `http://127.0.0.1:${HTTP_PORT}/mcp`;
-const SERVER_VERSION = "0.5.0";
 const START_TIMEOUT_MS = 10_000;
 
 type HealthPayload = {

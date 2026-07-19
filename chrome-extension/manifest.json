@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "minimum_chrome_version": "116",
   "name": "ChatLink",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "description": "Connect Claude Code or OpenCode to ChatGPT, Gemini, DeepSeek, and Grok tabs for local reading, sending, and task delegation.",
   "permissions": [
     "tabs",

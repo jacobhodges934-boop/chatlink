@@ -75,6 +75,10 @@ Then:
 
 Chrome and Edge use the same extension folder. ChatLink is a Chromium Manifest V3 extension, so no separate Edge build is needed.
 
+### Upgrading From 0.5.x
+
+ChatLink 0.6.0 adds a required internal protocol version. Update the MCP server and browser extension together, click **Reload** for ChatLink in `chrome://extensions` or `edge://extensions`, then refresh every open AI chat tab before reconnecting an agent.
+
 ## Verify
 
 1. Open and log in to ChatGPT, Gemini, DeepSeek, or Grok.

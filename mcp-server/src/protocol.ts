@@ -11,6 +11,8 @@ export const PROTOCOL_VERSION = 1;
 
 // ── Base schemas ─────────────────────────────────────────────────────────────
 export const RequestIdSchema = z.string().max(MAX_REQUEST_ID_LENGTH);
+export const SendTextSchema = z.string().min(1).max(MAX_SEND_TEXT_LENGTH);
+const WireVersionField = { protocolVersion: z.literal(PROTOCOL_VERSION) } as const;
 
 export const AiTabSchema = z.object({
   tabId: z.number().int().positive(),
@@ -103,28 +105,28 @@ export const DomDumpContentSchema = z.object({
 
 // ── Envelope schemas (discriminated unions, strict) ──────────────────────────
 export const ServerMessageSchema = z.discriminatedUnion("type", [
-  z.object({ type: z.literal("list_ai_tabs"), requestId: RequestIdSchema }).strict(),
-  z.object({ type: z.literal("list_all_tabs"), requestId: RequestIdSchema }).strict(),
-  z.object({ type: z.literal("get_chat"), requestId: RequestIdSchema, tabId: z.number().int().positive().optional(), sinceIndex: z.number().int().nonnegative().optional() }).strict(),
-  z.object({ type: z.literal("get_page"), requestId: RequestIdSchema, tabId: z.number().int().positive().optional() }).strict(),
-  z.object({ type: z.literal("get_artifacts"), requestId: RequestIdSchema, tabId: z.number().int().positive().optional(), includeLinks: z.boolean().optional(), maxLinks: z.number().int().positive().max(100).optional() }).strict(),
-  z.object({ type: z.literal("send_message"), requestId: RequestIdSchema, tabId: z.number().int().positive().optional(), text: z.string().min(1).max(MAX_SEND_TEXT_LENGTH), platform: z.string().max(128).optional(), operationId: z.string().max(128).optional(), confirmation: z.enum(["dispatch", "confirmed"]).optional(), startNewChat: z.boolean().optional() }).strict(),
-  z.object({ type: z.literal("dom_dump"), requestId: RequestIdSchema, tabId: z.number().int().positive().optional() }).strict(),
+  z.object({ ...WireVersionField, type: z.literal("list_ai_tabs"), requestId: RequestIdSchema }).strict(),
+  z.object({ ...WireVersionField, type: z.literal("list_all_tabs"), requestId: RequestIdSchema }).strict(),
+  z.object({ ...WireVersionField, type: z.literal("get_chat"), requestId: RequestIdSchema, tabId: z.number().int().positive().optional(), sinceIndex: z.number().int().nonnegative().optional() }).strict(),
+  z.object({ ...WireVersionField, type: z.literal("get_page"), requestId: RequestIdSchema, tabId: z.number().int().positive().optional() }).strict(),
+  z.object({ ...WireVersionField, type: z.literal("get_artifacts"), requestId: RequestIdSchema, tabId: z.number().int().positive().optional(), includeLinks: z.boolean().optional(), maxLinks: z.number().int().positive().max(100).optional() }).strict(),
+  z.object({ ...WireVersionField, type: z.literal("send_message"), requestId: RequestIdSchema, tabId: z.number().int().positive().optional(), text: SendTextSchema, platform: z.string().max(128).optional(), operationId: z.string().max(128).optional(), confirmation: z.enum(["dispatch", "confirmed"]).optional(), startNewChat: z.boolean().optional() }).strict(),
+  z.object({ ...WireVersionField, type: z.literal("dom_dump"), requestId: RequestIdSchema, tabId: z.number().int().positive().optional() }).strict(),
 ]);
 
 export const ExtensionMessageSchema = z.discriminatedUnion("type", [
-  z.object({ type: z.literal("connected"), version: z.string().max(64) }).strict(),
-  z.object({ type: z.literal("ping") }).strict(),
-  z.object({ type: z.literal("ai_tabs_result"), requestId: RequestIdSchema, tabs: z.array(AiTabSchema) }).strict(),
-  z.object({ type: z.literal("all_tabs_result"), requestId: RequestIdSchema, tabs: z.array(AiTabSchema) }).strict(),
-  z.object({ type: z.literal("chat_result"), requestId: RequestIdSchema, content: ChatContentSchema }).strict(),
-  z.object({ type: z.literal("page_result"), requestId: RequestIdSchema, content: PageContentSchema }).strict(),
-  z.object({ type: z.literal("artifacts_result"), requestId: RequestIdSchema, content: ArtifactsContentSchema }).strict(),
-  z.object({ type: z.literal("send_message_result"), requestId: RequestIdSchema, success: z.boolean(), sent: z.boolean().optional(), platform: z.string().max(128).optional(), method: z.string().max(64).optional(), confirmationSignal: z.string().max(128).optional() }).strict(),
-  z.object({ type: z.literal("error"), requestId: RequestIdSchema, message: z.string().max(MAX_ERROR_MESSAGE_LENGTH), code: z.string().max(64).optional(), stage: z.string().max(128).optional(), retryable: z.boolean().optional(), details: z.unknown().optional() }).strict(),
-  z.object({ type: z.literal("tab_closed"), tabId: z.number().int().positive() }).strict(),
-  z.object({ type: z.literal("tab_navigated"), tabId: z.number().int().positive(), url: z.string().max(8192).optional() }).strict(),
-  z.object({ type: z.literal("dom_dump_result"), requestId: RequestIdSchema, content: DomDumpContentSchema }).strict(),
+  z.object({ ...WireVersionField, type: z.literal("connected"), version: z.string().max(64) }).strict(),
+  z.object({ ...WireVersionField, type: z.literal("ping") }).strict(),
+  z.object({ ...WireVersionField, type: z.literal("ai_tabs_result"), requestId: RequestIdSchema, tabs: z.array(AiTabSchema) }).strict(),
+  z.object({ ...WireVersionField, type: z.literal("all_tabs_result"), requestId: RequestIdSchema, tabs: z.array(AiTabSchema) }).strict(),
+  z.object({ ...WireVersionField, type: z.literal("chat_result"), requestId: RequestIdSchema, content: ChatContentSchema }).strict(),
+  z.object({ ...WireVersionField, type: z.literal("page_result"), requestId: RequestIdSchema, content: PageContentSchema }).strict(),
+  z.object({ ...WireVersionField, type: z.literal("artifacts_result"), requestId: RequestIdSchema, content: ArtifactsContentSchema }).strict(),
+  z.object({ ...WireVersionField, type: z.literal("send_message_result"), requestId: RequestIdSchema, success: z.boolean(), sent: z.boolean().optional(), platform: z.string().max(128).optional(), method: z.string().max(64).optional(), confirmationSignal: z.string().max(128).optional() }).strict(),
+  z.object({ ...WireVersionField, type: z.literal("error"), requestId: RequestIdSchema, message: z.string().max(MAX_ERROR_MESSAGE_LENGTH), code: z.string().max(64).optional(), stage: z.string().max(128).optional(), retryable: z.boolean().optional(), details: z.unknown().optional() }).strict(),
+  z.object({ ...WireVersionField, type: z.literal("tab_closed"), tabId: z.number().int().positive() }).strict(),
+  z.object({ ...WireVersionField, type: z.literal("tab_navigated"), tabId: z.number().int().positive(), url: z.string().max(8192).optional() }).strict(),
+  z.object({ ...WireVersionField, type: z.literal("dom_dump_result"), requestId: RequestIdSchema, content: DomDumpContentSchema }).strict(),
 ]);
 
 // ── Response shape schemas (passthrough for flexible matching) ────────────────

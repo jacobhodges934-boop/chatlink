@@ -6,6 +6,9 @@
 
 const MCP_TOKEN_URL = "http://127.0.0.1:27182/token";
 const MCP_SERVER_BASE = "ws://127.0.0.1:27182";
+const PROTO_VERSION = 1;
+const EXPECTED_EXTRACTOR_VERSION = 26;
+const MAX_SEND_TEXT_LENGTH = 512 * 1024;
 const connectionTimings = Object.freeze({
   reconnectMs: 3000,
   pingMs: 20000,
@@ -16,7 +19,7 @@ const connectionTimings = Object.freeze({
 });
 
 const KEEPALIVE_ALARM = "chatlink-keepalive";
-const VERSION = "1.0.0";
+const VERSION = chrome.runtime.getManifest().version;
 const MAX_LOG_ENTRIES = 200;
 
 const AI_HOSTNAMES = new Set([
@@ -225,7 +228,9 @@ async function connect() {
 }
 
 function send(msg) {
-  if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(msg));
+  if (ws && ws.readyState === WebSocket.OPEN) {
+    ws.send(JSON.stringify({ ...msg, protocolVersion: PROTO_VERSION }));
+  }
 }
 
 function scheduleReconnect() {
@@ -297,7 +302,6 @@ function setDedupResult(operationId, result) {
 // ── Server message handlers ─────────────────────────────────────────────
 
 // ── Protocol validation guards (lightweight, no Zod) ────────────────────
-const PROTO_VERSION = 1;
 const SUPPORTED_SERVER_TYPES = new Set(["list_ai_tabs", "list_all_tabs", "get_chat", "get_page", "get_artifacts", "send_message", "dom_dump"]);
 const MAX_REQ_ID = 128;
 
@@ -306,8 +310,10 @@ function validateServerMessage(msg) {
     console.warn("[ChatLink] Invalid server message: not a plain object");
     return false;
   }
-  if (msg.protocolVersion !== undefined && msg.protocolVersion !== PROTO_VERSION) {
+  if (msg.protocolVersion !== PROTO_VERSION) {
     console.warn("[ChatLink] Protocol version mismatch:", msg.protocolVersion);
+    diagLog("protocol_version_mismatch", { received: msg.protocolVersion, expected: PROTO_VERSION });
+    try { ws?.close(4001, "PROTOCOL_VERSION_MISMATCH"); } catch (_) {}
     return false;
   }
   if (typeof msg.type !== "string" || !SUPPORTED_SERVER_TYPES.has(msg.type)) {
@@ -319,8 +325,8 @@ function validateServerMessage(msg) {
     return false;
   }
   if (msg.type === "send_message") {
-    if (typeof msg.text !== "string" || msg.text.length === 0) {
-      console.warn("[ChatLink] send_message missing text");
+    if (typeof msg.text !== "string" || msg.text.length === 0 || msg.text.length > MAX_SEND_TEXT_LENGTH) {
+      console.warn("[ChatLink] send_message text is empty or exceeds the wire limit");
       return false;
     }
     if (msg.confirmation !== undefined && msg.confirmation !== "dispatch" && msg.confirmation !== "confirmed") {
@@ -484,7 +490,15 @@ async function ensureContentScript(tabId) {
   const promise = (async () => {
     // Try existing content script first
     let ready = await chrome.tabs.sendMessage(tabId, { type: "__CHATLINK_DIAGNOSTICS__" }).catch(() => null);
-    if (ready?.version) return ready;
+    if (ready?.version === EXPECTED_EXTRACTOR_VERSION) return ready;
+
+    if (ready?.version !== undefined) {
+      await diagLog("extractor_version_mismatch", {
+        tabId,
+        received: ready.version,
+        expected: EXPECTED_EXTRACTOR_VERSION,
+      });
+    }
 
     // Not injected yet — force injection
     await chrome.scripting.executeScript({ target: { tabId }, files: ["content-scripts/extractor.js"] });
@@ -493,10 +507,13 @@ async function ensureContentScript(tabId) {
     for (let i = 0; i < connectionTimings.injectionProbeAttempts; i++) {
       await new Promise(r => setTimeout(r, connectionTimings.injectionProbeIntervalMs));
       ready = await chrome.tabs.sendMessage(tabId, { type: "__CHATLINK_DIAGNOSTICS__" }).catch(() => null);
-      if (ready?.version) return ready;
+      if (ready?.version === EXPECTED_EXTRACTOR_VERSION) return ready;
     }
 
-    throw new Error("Chat page content script did not become ready after injection.");
+    throw new Error(
+      "Chat page content script version mismatch after injection. Expected " +
+      EXPECTED_EXTRACTOR_VERSION + ", received " + String(ready?.version ?? "none") + "."
+    );
   })();
 
   injectionPromises.set(tabId, promise);

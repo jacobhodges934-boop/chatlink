@@ -320,3 +320,5 @@ npm run build
 ```
 
 然后在 `chrome://extensions` 或 `edge://extensions` 刷新扩展，并刷新 AI 标签页。
+
+从 0.5.x 升级到 0.6.0 时，服务端和扩展必须一起更新。构建后在扩展管理页点击 ChatLink 的“重新加载”，刷新所有已打开的 AI 标签页，再重启 Claude Code 或 OpenCode；旧协议客户端会被明确拒绝，避免新旧代码静默混用。

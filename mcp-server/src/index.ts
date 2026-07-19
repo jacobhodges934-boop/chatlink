@@ -12,12 +12,12 @@ import { readFile, writeFile, unlink } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { randomUUID, timingSafeEqual } from "node:crypto";
+import { SERVER_VERSION } from "./version.js";
+import { MAX_SEND_TEXT_LENGTH } from "./protocol.js";
 
 const HTTP_PORT = 27183;
 const processArgs = process.argv.slice(2);
 const daemonMode = processArgs.includes("--daemon");
-const SERVER_VERSION = "0.5.0";
-
 const HTTP_TOKEN = resolveToken();
 const MAX_MCP_BODY_BYTES = 1_048_576; // 1 MB
 const HTTP_SESSION_IDLE_TTL_MS = 30 * 60 * 1000;
@@ -488,6 +488,7 @@ function registerTools(server: McpServer) {
       text: z
         .string()
         .min(1)
+        .max(MAX_SEND_TEXT_LENGTH)
         .describe("The message text to type into the chat input."),
       tabId: z
         .number()
@@ -550,9 +551,9 @@ function registerTools(server: McpServer) {
     "Send a coding task to ChatGPT, Gemini, DeepSeek, or Grok; if the target tab is already generating, automatically wait until it is idle before sending; then detect completion through generation-state and content-stability checks, re-read the final answer, and return only the new assistant reply. Use this for user requests like 'ask GPT', 'GPT Mode', or 'ChatLink Mode'.",
     {
       platform: z.enum(["chatgpt","gemini","deepseek","grok"]).describe("Supported AI platform to target"),
-      task: z.string().min(1).describe("The coding task. Be specific about files and expected output."),
+      task: z.string().min(1).max(MAX_SEND_TEXT_LENGTH).describe("The coding task. Be specific about files and expected output."),
       tabId: z.number().optional().describe("Specific tab ID. Omit to auto-select by platform."),
-      context: z.string().optional().describe("Optional context: file contents, error logs, git diff."),
+      context: z.string().max(MAX_SEND_TEXT_LENGTH).optional().describe("Optional context: file contents, error logs, git diff."),
       timeout: z.number().int().min(5).max(900).optional().default(180).describe("Max seconds to wait for response (5-900)."),
       startNewChat: z.boolean().optional().default(false).describe("If true, click the platform's new-chat control before sending. Default false sends in the current old or already-open new chat."),
     },
@@ -607,6 +608,18 @@ function registerTools(server: McpServer) {
               "\n\n" +
               prompt;
           }
+        }
+        if (prompt.length > MAX_SEND_TEXT_LENGTH) {
+          return toolError(
+            new ChatLinkError({
+              code: "INVALID_REQUEST",
+              stage: "delegate_coding_task.prompt_size",
+              message: "Combined task and context exceed the ChatLink wire limit.",
+              retryable: false,
+              details: { maxCharacters: MAX_SEND_TEXT_LENGTH, actualCharacters: prompt.length },
+            }),
+            "delegate_coding_task.prompt_size"
+          );
         }
         const tabs = await bridge.listAiTabs();
         let candidates = tabId
