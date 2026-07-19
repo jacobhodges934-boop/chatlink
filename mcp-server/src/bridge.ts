@@ -2,19 +2,18 @@ import { createServer as createHttpServer, type IncomingMessage } from "http";
 import { WebSocketServer, WebSocket } from "ws";
 import { randomBytes } from "crypto";
 import { z } from "zod";
-import { ChatLinkError, type ChatLinkErrorCode, type StructuredError } from "./types.js";
+import { ChatLinkError, type ChatLinkErrorCode } from "./types.js";
+import { connectionTimings, protocolTimings } from "./config.js";
 import {
   ServerMessageSchema, ExtensionMessageSchema,
   AiTabsResultSchema, ChatResultSchema, PageResultSchema,
   ArtifactsResultSchema, SendMessageResultSchema, DomDumpResultSchema,
   MAX_WS_FRAME_BYTES, PROTOCOL_VERSION, SendTextSchema,
-  type ServerMessage, type ExtensionMessage, type AiTab,
+  type ServerMessage, type AiTab,
   type ChatContent, type PageContent, type ArtifactsContent, type DomDumpContent,
 } from "./protocol.js";
 
 const BRIDGE_PORT = 27182;
-const RETRY_DELAY_MS = 500;
-const MAX_RETRIES = 12; // ~1 minute of retrying
 
 function isTrustedOrigin(origin: string): boolean {
   // MV3 service workers may omit Origin when fetching localhost
@@ -161,19 +160,19 @@ export class ExtensionBridge {
       const code = (err as NodeJS.ErrnoException).code;
       if (code === "EADDRINUSE") {
         httpServer.close();
-        if (attempt < MAX_RETRIES) {
+        if (attempt < connectionTimings.bridgeMaxRetries) {
           process.stderr.write(
-            `Bridge port ${BRIDGE_PORT} in use, retrying in ${RETRY_DELAY_MS / 1000}s (attempt ${attempt + 1}/${MAX_RETRIES})…\n`
+            `Bridge port ${BRIDGE_PORT} in use, retrying in ${connectionTimings.bridgeRetryDelayMs / 1000}s (attempt ${attempt + 1}/${connectionTimings.bridgeMaxRetries})…\n`
           );
-          setTimeout(() => this.startServer(attempt + 1), RETRY_DELAY_MS);
+          setTimeout(() => this.startServer(attempt + 1), connectionTimings.bridgeRetryDelayMs);
         } else {
           const startError = this.makeError(
             "BRIDGE_START_FAILED",
             "bridge.listen",
-            `Bridge port ${BRIDGE_PORT} still in use after ${MAX_RETRIES} retries.`,
+            `Bridge port ${BRIDGE_PORT} still in use after ${connectionTimings.bridgeMaxRetries} retries.`,
             undefined,
             true,
-            { port: BRIDGE_PORT, attempts: MAX_RETRIES }
+            { port: BRIDGE_PORT, attempts: connectionTimings.bridgeMaxRetries }
           );
           process.stderr.write(`${startError.message} Giving up.\n`);
           this.failStart(startError);
@@ -342,40 +341,7 @@ export class ExtensionBridge {
     }
     req.resolve(responseResult.data);
   }
-private handleExtensionMessage(msg: ExtensionMessage) {
-    // Legacy dispatcher -- kept for backward compat
-    if (msg.type === "connected") {
-      process.stderr.write("ChatLink extension connected (v" + msg.version + "\n");
-      return;
-    }
-    if (msg.type === "ping") {
-      if (this.client && this.client.readyState === WebSocket.OPEN) {
-        this.client.send(JSON.stringify({ type: "pong" }));
-      }
-      return;
-    }
-    if (!("requestId" in msg)) return;
-    const req = this.pending.get(msg.requestId);
-    if (!req) return;
-    clearTimeout(req.timeout);
-    this.pending.delete(msg.requestId);
-    if (msg.type === "error") {
-      req.reject(
-        this.makeError(
-          (msg.code ?? this.classifyErrorCode(msg.message)) as ChatLinkErrorCode,
-          msg.stage ?? "extension",
-          msg.message,
-          msg.requestId,
-          msg.retryable ?? this.isRetryableExtensionError(msg.message),
-          msg.details
-        )
-      );
-    } else {
-      req.resolve(msg);
-    }
-  }
-
-    private classifyErrorCode(message: string): ChatLinkErrorCode {
+  private classifyErrorCode(message: string): ChatLinkErrorCode {
     const lower = message.toLowerCase();
     if (lower.includes("content script") || lower.includes("receiving end") || lower.includes("could not establish connection")) {
       return "CONTENT_SCRIPT_MISSING";
@@ -436,7 +402,7 @@ private handleExtensionMessage(msg: ExtensionMessage) {
     return `req_${++this.requestCounter}_${Date.now()}`;
   }
 
-  private request<T>(msg: Record<string, unknown>, responseSchema: z.ZodType<T>, expectedType: string, timeoutMs = 15000, tabId?: number): Promise<T> {
+  private request<T>(msg: Record<string, unknown>, responseSchema: z.ZodType<T>, expectedType: string, timeoutMs: number, tabId?: number): Promise<T> {
     const requestId = this.makeRequestId();
     return new Promise<T>((resolve, reject) => {
       const timeout = setTimeout(() => {
@@ -481,7 +447,7 @@ private handleExtensionMessage(msg: ExtensionMessage) {
       { type: "list_ai_tabs" },
       AiTabsResultSchema,
       "ai_tabs_result",
-      10000
+      protocolTimings.listTabsTimeoutMs
     );
     return result.tabs;
   }
@@ -491,7 +457,7 @@ private handleExtensionMessage(msg: ExtensionMessage) {
       { type: "list_all_tabs" },
       AiTabsResultSchema,
       "all_tabs_result",
-      10000
+      protocolTimings.listTabsTimeoutMs
     );
     return result.tabs;
   }
@@ -501,7 +467,7 @@ private handleExtensionMessage(msg: ExtensionMessage) {
       { type: "get_chat", tabId, sinceIndex },
       ChatResultSchema,
       "chat_result",
-      20000,
+      protocolTimings.getContentTimeoutMs,
       tabId
     );
     return result.content;
@@ -512,7 +478,7 @@ private handleExtensionMessage(msg: ExtensionMessage) {
       { type: "get_page", tabId },
       PageResultSchema,
       "page_result",
-      20000,
+      protocolTimings.getContentTimeoutMs,
       tabId
     );
     return result.content;
@@ -523,7 +489,7 @@ private handleExtensionMessage(msg: ExtensionMessage) {
       { type: "get_artifacts", tabId, includeLinks, maxLinks },
       ArtifactsResultSchema,
       "artifacts_result",
-      60000
+      protocolTimings.artifactsTimeoutMs
     );
     return result.content;
   }
@@ -545,7 +511,7 @@ private handleExtensionMessage(msg: ExtensionMessage) {
       { type: "send_message", tabId, text, platform, operationId: opId, confirmation, startNewChat },
       SendMessageResultSchema,
       "send_message_result",
-      25000,
+      protocolTimings.sendTimeoutMs,
       tabId
     );
     return { success: result.success, platform: result.platform, method: result.method, confirmationSignal: result.confirmationSignal };
@@ -556,7 +522,7 @@ private handleExtensionMessage(msg: ExtensionMessage) {
       { type: "dom_dump", tabId },
       DomDumpResultSchema,
       "dom_dump_result",
-      15000
+      protocolTimings.getContentTimeoutMs
     );
     return result.content;
   }

@@ -1,5 +1,3 @@
-import type { ServerMessage, ExtensionMessage, AiTab, ChatMessage, ChatContent, PageContent, ArtifactsContent, ClaudeArtifact } from "./protocol.js";
-
 export type ChatLinkErrorCode =
   | "BRIDGE_NOT_READY"
   | "EXTENSION_DISCONNECTED"

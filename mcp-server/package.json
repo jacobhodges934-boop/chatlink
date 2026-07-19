@@ -32,12 +32,16 @@
   ],
   "scripts": {
     "build": "tsc",
-    "test": "npm run build && npm run lint:extractor && node --test dist/*.test.js",
-    "prepare": "npm run build && npm run lint:extractor",
+    "typecheck": "tsc --noEmit",
+    "test:unit": "node --test dist/*.test.js ../scripts/*.test.mjs",
+    "test": "npm run build && npm run lint:extension && npm run test:unit",
+    "verify": "npm run typecheck && npm test",
+    "prepare": "npm run build && npm run lint:extension",
     "start": "node dist/index.js",
     "dev": "tsx src/index.ts",
     "dev:reload": "pwsh scripts/restart-mcp.ps1",
-    "lint:extractor": "node --check ../chrome-extension/content-scripts/extractor.js && node --check ../chrome-extension/background.js && echo extractor.js + background.js syntax OK"
+    "lint:extension": "node --check ../chrome-extension/background.js && node --check ../chrome-extension/content-scripts/extractor.js && node --check ../chrome-extension/popup/popup.js && node --check ../chrome-extension/diagnostics.js && echo extension syntax OK",
+    "lint:extractor": "npm run lint:extension"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.0.0",

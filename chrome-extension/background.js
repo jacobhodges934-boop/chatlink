@@ -599,20 +599,6 @@ async function handleSendMessage(requestId, targetTabId, text, platform, operati
   }
 }
 
-function extractPageInline() {
-  const main = document.querySelector("main,[role='main'],article,.content,#content,#main") ?? document.body;
-  const clone = main.cloneNode(true);
-  for (const el of clone.querySelectorAll("nav,footer,header,aside,[role='navigation'],[role='banner'],[role='complementary'],script,style,noscript,iframe,[aria-hidden='true']")) el.remove();
-  for (const pre of clone.querySelectorAll("pre")) {
-    const code = pre.querySelector("code");
-    const lang = code?.className.match(/language-(\w+)/)?.[1] ?? "";
-    pre.replaceWith("\n```" + lang + "\n" + (code ?? pre).textContent.trim() + "\n```\n");
-  }
-  for (const code of clone.querySelectorAll("code")) code.replaceWith("`" + code.textContent + "`");
-  const text = (clone.textContent ?? "").replace(/\n{4,}/g, "\n\n\n").trim();
-  return { type: "page", url: location.href, title: document.title, text, extractedAt: new Date().toISOString() };
-}
-
 // extractChatInline removed — content script extractor.js is now authoritative for chat extraction
 
 function sleep(ms) { return new Promise((resolve) => setTimeout(resolve, ms)); }
