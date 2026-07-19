@@ -7,10 +7,12 @@ import {
   extractNewAssistantText,
   normalizeForComparison,
   reconcileFinalRead,
+  resetCompletionStability,
   type CompletionDecision,
   type CompletionMessage,
   type CompletionState,
 } from "./completion-tracker.js";
+import { delegateTimings } from "./config.js";
 
 const baselineMessages: CompletionMessage[] = [
   { role: "user", content: "Start" },
@@ -31,12 +33,7 @@ function startState(options: {
     now: options.now ?? 0,
     timeoutMs: options.timeoutMs ?? 30_000,
     sawExplicitGenerating: options.sawExplicitGenerating,
-    timings: {
-      explicitEndQuietMs: 800,
-      explicitEndStablePolls: 1,
-      contentStabilityMs: 3_500,
-      contentStabilityPolls: 2,
-    },
+    timings: delegateTimings,
   });
 }
 
@@ -45,11 +42,14 @@ function observe(
   now: number,
   content: string,
   isGenerating?: boolean,
+  options: { eligible?: boolean; completionIdle?: boolean } = {},
 ): CompletionDecision {
   return applyObservation(state, {
     now,
     messages: messagesWithAssistant(content),
     isGenerating,
+    eligible: options.eligible,
+    completionIdle: options.completionIdle,
   });
 }
 
@@ -78,6 +78,8 @@ test("generating to idle transition requests explicit-end verification", () => {
   assert.equal(result.kind, "continue");
 
   result = observe(result.state, 1_000, "Done", false);
+  assert.equal(result.kind, "continue");
+  result = observe(result.state, 3_200, "Done", false);
 
   assert.equal(result.kind, "verify");
   assert.equal(result.reason, "explicit_end");
@@ -88,10 +90,13 @@ test("unknown to unknown completes through content stability without explicit ge
   let result = observe(startState(), 100, "Stable answer");
   assert.equal(result.kind, "continue");
 
-  result = observe(result.state, 2_000, "Stable answer");
+  result = observe(result.state, 2_500, "Stable answer");
   assert.equal(result.kind, "continue");
 
   result = observe(result.state, 4_000, "Stable answer");
+  assert.equal(result.kind, "continue");
+
+  result = observe(result.state, 5_200, "Stable answer");
 
   assert.equal(result.kind, "verify");
   assert.equal(result.reason, "content_stability");
@@ -133,6 +138,7 @@ test("timeout reports no partial content when no assistant content exists", () =
 test("final reread continues polling when content changed", () => {
   let result = observe(startState({ sawExplicitGenerating: true }), 100, "Almost done", true);
   result = observe(result.state, 1_000, "Almost done", false);
+  result = observe(result.state, 3_200, "Almost done", false);
   assert.equal(result.kind, "verify");
 
   const reconciled = reconcileFinalRead(result.state, {
@@ -145,4 +151,35 @@ test("final reread continues polling when content changed", () => {
   assert.equal(reconciled.text, "Actually done");
   assert.equal(reconciled.state.stablePolls, 0);
   assert.equal(reconciled.state.pendingVerificationReason, undefined);
+});
+
+test("low-confidence content cannot complete or advance stability", () => {
+  let result = observe(startState(), 100, "Polluted page text", true, { eligible: false });
+  result = observe(result.state, 10_000, "Polluted page text", false, { eligible: false });
+
+  assert.equal(result.kind, "continue");
+  assert.equal(result.state.sawExplicitGenerating, true);
+  assert.equal(result.state.sawAssistantContent, false);
+  assert.equal(result.state.lastAssistantText, "");
+  assert.equal(result.state.stablePolls, 0);
+});
+
+test("completion-idle override supports Grok new-chat behavior", () => {
+  let result = observe(startState(), 100, "Grok answer", true, { completionIdle: true });
+  result = observe(result.state, 1_000, "Grok answer", true, { completionIdle: true });
+  result = observe(result.state, 3_200, "Grok answer", true, { completionIdle: true });
+
+  assert.equal(result.kind, "verify");
+  assert.equal(result.reason, "explicit_end");
+});
+
+test("route or extractor changes reset completion stability", () => {
+  let result = observe(startState(), 100, "Answer");
+  result = observe(result.state, 2_000, "Answer");
+  assert.equal(result.state.stablePolls, 1);
+
+  const reset = resetCompletionStability(result.state, 2_100);
+  assert.equal(reset.stablePolls, 0);
+  assert.equal(reset.lastChangedAt, 2_100);
+  assert.equal(reset.lastAssistantText, "Answer");
 });

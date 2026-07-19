@@ -32,6 +32,10 @@ export interface CompletionObservation {
   now: number;
   messages: readonly CompletionMessage[];
   isGenerating?: boolean;
+  eligible?: boolean;
+  completionIdle?: boolean;
+  latestAssistantOnly?: boolean;
+  missingTextConfirms?: boolean;
 }
 
 export interface CompletionDecision {
@@ -41,13 +45,6 @@ export interface CompletionDecision {
   partial?: boolean;
   state: CompletionState;
 }
-
-export const defaultCompletionTimings: CompletionTimingConfig = {
-  explicitEndQuietMs: 800,
-  explicitEndStablePolls: 1,
-  contentStabilityMs: 3_500,
-  contentStabilityPolls: 2,
-};
 
 export function normalizeForComparison(text: string): string {
   return text.replace(/\s+/g, " ").trim();
@@ -67,7 +64,15 @@ export function createBaseline(messages: readonly CompletionMessage[]): Completi
 export function extractNewAssistantText(
   messages: readonly CompletionMessage[],
   baseline: CompletionBaseline,
+  options: { latestAssistantOnly?: boolean } = {},
 ): string {
+  if (options.latestAssistantOnly) {
+    return [...messages]
+      .reverse()
+      .find((message) => message.role === "assistant" && message.content.trim().length > 0)
+      ?.content.trim() ?? "";
+  }
+
   let newMessages = [...messages];
 
   if (baseline.messages.length > 0 && messages.length >= baseline.messages.length) {
@@ -116,7 +121,7 @@ export function createCompletionState(options: {
   now: number;
   timeoutMs: number;
   sawExplicitGenerating?: boolean;
-  timings?: Partial<CompletionTimingConfig>;
+  timings: CompletionTimingConfig;
 }): CompletionState {
   const baseline =
     "assistantContent" in options.baseline ? options.baseline : createBaseline(options.baseline);
@@ -130,7 +135,16 @@ export function createCompletionState(options: {
     sawExplicitGenerating: options.sawExplicitGenerating ?? false,
     sawAssistantContent: false,
     stablePolls: 0,
-    timings: { ...defaultCompletionTimings, ...options.timings },
+    timings: { ...options.timings },
+  };
+}
+
+export function resetCompletionStability(state: CompletionState, now: number): CompletionState {
+  return {
+    ...state,
+    lastChangedAt: now,
+    stablePolls: 0,
+    pendingVerificationReason: undefined,
   };
 }
 
@@ -144,7 +158,23 @@ export function applyObservation(
     next.sawExplicitGenerating = true;
   }
 
-  const assistantText = extractNewAssistantText(observation.messages, next.baseline);
+  if (observation.now >= next.deadlineAt) {
+    return {
+      kind: "timeout",
+      reason: "timeout",
+      text: next.lastAssistantText,
+      partial: next.lastAssistantText.length > 0,
+      state: next,
+    };
+  }
+
+  if (observation.eligible === false) {
+    return { kind: "continue", text: next.lastAssistantText, state: next };
+  }
+
+  const assistantText = extractNewAssistantText(observation.messages, next.baseline, {
+    latestAssistantOnly: observation.latestAssistantOnly,
+  });
 
   if (assistantText) {
     next.sawAssistantContent = true;
@@ -161,17 +191,7 @@ export function applyObservation(
     }
   }
 
-  if (observation.now >= next.deadlineAt) {
-    return {
-      kind: "timeout",
-      reason: "timeout",
-      text: next.lastAssistantText,
-      partial: next.lastAssistantText.length > 0,
-      state: next,
-    };
-  }
-
-  const idle = observation.isGenerating !== true;
+  const idle = observation.completionIdle ?? observation.isGenerating !== true;
   const quietForMs = observation.now - next.lastChangedAt;
 
   if (
@@ -203,15 +223,21 @@ export function reconcileFinalRead(
   state: CompletionState,
   observation: CompletionObservation,
 ): CompletionDecision {
-  const finalText = extractNewAssistantText(observation.messages, state.baseline);
+  const finalText = extractNewAssistantText(observation.messages, state.baseline, {
+    latestAssistantOnly: observation.latestAssistantOnly,
+  });
 
-  if (!finalText || finalText === state.lastAssistantText) {
+  if (finalText === state.lastAssistantText || (!finalText && observation.missingTextConfirms)) {
     return {
       kind: "verify",
       reason: state.pendingVerificationReason ?? "content_stability",
       text: state.lastAssistantText,
       state,
     };
+  }
+
+  if (!finalText) {
+    return { kind: "continue", text: state.lastAssistantText, state };
   }
 
   const next = {
