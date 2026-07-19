@@ -58,32 +58,12 @@ echo "  OK   MCP Server built"
 echo "[4/5] Configuring MCP clients..."
 SERVER_PATH="$REPO_ROOT/mcp-server/dist/index.js"
 CONNECTOR_PATH="$REPO_ROOT/mcp-server/dist/cli.js"
+MERGE_SCRIPT="$REPO_ROOT/scripts/merge-opencode-config.mjs"
 
 merge_mcp_config() {
   local config_file="$1"
-  local mcp_entry="$2"
-  local dir
-  dir=$(dirname "$config_file")
-  mkdir -p "$dir"
-
-  node -e "
-    const fs = require('fs');
-    const path = '$config_file';
-    const entry = $mcp_entry;
-    let cfg = {};
-    try {
-      const raw = fs.readFileSync(path, 'utf8');
-      const stripped = raw.replace(/\/\/.*$/gm, '').replace(/\/\*[\s\S]*?\*\//g, '');
-      cfg = JSON.parse(stripped);
-    } catch(e) {}
-    cfg.mcp = cfg.mcp || {};
-    cfg.mcp.chatlink = entry;
-    if (cfg.mcpServers && cfg.mcpServers.chatlink) {
-      delete cfg.mcpServers.chatlink;
-      if (Object.keys(cfg.mcpServers).length === 0) delete cfg.mcpServers;
-    }
-    fs.writeFileSync(path, JSON.stringify(cfg, null, 2) + '\n');
-  "
+  local mode="$2"
+  node "$MERGE_SCRIPT" --config "$config_file" --mode "$mode" --server "$SERVER_PATH" --connector "$CONNECTOR_PATH"
 }
 
 configure_claude_solo() {
@@ -102,8 +82,7 @@ configure_claude_shared() {
 
 configure_opencode_solo() {
   local cfg="$HOME/.config/opencode/opencode.json"
-  local entry='{"type":"local","command":["node","'"$SERVER_PATH"'"],"enabled":true,"timeout":15000}'
-  merge_mcp_config "$cfg" "$entry"
+  merge_mcp_config "$cfg" solo
   if $has_opencode; then
     echo "  OK   OpenCode: solo local command"
   else
@@ -113,8 +92,7 @@ configure_opencode_solo() {
 
 configure_opencode_shared() {
   local cfg="$HOME/.config/opencode/opencode.json"
-  local entry='{"type":"local","command":["node","'"$CONNECTOR_PATH"'","connect"],"enabled":true,"timeout":15000}'
-  merge_mcp_config "$cfg" "$entry"
+  merge_mcp_config "$cfg" shared
   if $has_opencode; then
     echo "  OK   OpenCode: shared connector"
   else

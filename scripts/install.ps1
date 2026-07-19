@@ -47,43 +47,12 @@ Write-Host "  OK   MCP Server built" -ForegroundColor Green
 Write-Host "[4/5] Configuring MCP clients..." -ForegroundColor Yellow
 $serverPath = "$repoRoot\mcp-server\dist\index.js"
 $connectorPath = "$repoRoot\mcp-server\dist\cli.js"
+$mergeScript = "$repoRoot\scripts\merge-opencode-config.mjs"
 
-function Merge-McpConfig {
-    param($ConfigPath, $McpEntry)
-    $dir = Split-Path -Parent $ConfigPath
-    if (-not (Test-Path $dir)) { New-Item -ItemType Directory -Force $dir | Out-Null }
-    $cfg = [pscustomobject]@{}
-    if (Test-Path $ConfigPath) {
-        try {
-            $raw = Get-Content $ConfigPath -Raw
-            $stripped = $raw -replace '//.*$', '' -replace '/\*[\s\S]*?\*/', ''
-            $cfg = $stripped | ConvertFrom-Json -ErrorAction SilentlyContinue
-            if (-not $cfg) { $cfg = [pscustomobject]@{} }
-        } catch { $cfg = [pscustomobject]@{} }
-    }
-
-    $mcp = [ordered]@{}
-    if ($cfg.mcp) {
-        $cfg.mcp.PSObject.Properties | ForEach-Object { $mcp[$_.Name] = $_.Value }
-    }
-
-    $mcp["chatlink"] = $McpEntry
-    $cfg | Add-Member -NotePropertyName "mcp" -NotePropertyValue $mcp -Force
-
-    if ($cfg.mcpServers -and $cfg.mcpServers.chatlink) {
-        $remaining = [ordered]@{}
-        $cfg.mcpServers.PSObject.Properties |
-            Where-Object { $_.Name -ne "chatlink" } |
-            ForEach-Object { $remaining[$_.Name] = $_.Value }
-
-        if ($remaining.Count -gt 0) {
-            $cfg | Add-Member -NotePropertyName "mcpServers" -NotePropertyValue $remaining -Force
-        } else {
-            $cfg.PSObject.Properties.Remove("mcpServers")
-        }
-    }
-
-    $cfg | ConvertTo-Json -Depth 20 | Set-Content $ConfigPath -Encoding UTF8
+function Merge-OpenCodeConfig {
+    param([string]$ConfigPath, [ValidateSet("solo", "shared")][string]$Mode)
+    & node $mergeScript --config $ConfigPath --mode $Mode --server $serverPath --connector $connectorPath
+    if ($LASTEXITCODE -ne 0) { throw "Failed to update OpenCode config. Existing config was left unchanged." }
 }
 
 function Register-ClaudeSolo {
@@ -102,16 +71,14 @@ function Register-ClaudeShared {
 
 function Register-OpenCodeSolo {
     $cfg = "$env:USERPROFILE\.config\opencode\opencode.json"
-    $entry = @{ type = "local"; command = @("node", $serverPath); enabled = $true; timeout = 15000 }
-    Merge-McpConfig $cfg $entry
+    Merge-OpenCodeConfig $cfg "solo"
     if ($hasOpenCode) { Write-Host "  OK   OpenCode: solo local command" -ForegroundColor Green }
     else { Write-Host "  OK   OpenCode config written. Install OpenCode before use." -ForegroundColor Yellow }
 }
 
 function Register-OpenCodeShared {
     $cfg = "$env:USERPROFILE\.config\opencode\opencode.json"
-    $entry = @{ type = "local"; command = @("node", $connectorPath, "connect"); enabled = $true; timeout = 15000 }
-    Merge-McpConfig $cfg $entry
+    Merge-OpenCodeConfig $cfg "shared"
     if ($hasOpenCode) { Write-Host "  OK   OpenCode: shared connector" -ForegroundColor Green }
     else { Write-Host "  OK   OpenCode config written. Install OpenCode before use." -ForegroundColor Yellow }
 }
