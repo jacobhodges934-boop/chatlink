@@ -1,0 +1,82 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: ${{ matrix.os }} / Node ${{ matrix.node }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            node: 18
+          - os: ubuntu-latest
+            node: 22
+          - os: windows-latest
+            node: 22
+
+    defaults:
+      run:
+        working-directory: mcp-server
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+          cache: npm
+          cache-dependency-path: mcp-server/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Verify build, types, syntax, and unit tests
+        run: npm run verify
+
+      - name: Run installer Node tests
+        working-directory: .
+        run: node --test scripts/merge-opencode-config.test.mjs
+
+      - name: Check Bash installer syntax
+        if: runner.os == 'Linux'
+        working-directory: .
+        shell: bash
+        run: bash -n scripts/bootstrap.sh scripts/install.sh
+
+      - name: Check PowerShell script syntax
+        if: runner.os == 'Windows'
+        working-directory: .
+        shell: pwsh
+        run: |
+          $syntaxErrors = @()
+          Get-ChildItem -LiteralPath scripts -Filter *.ps1 -File | ForEach-Object {
+            $tokens = $null
+            $errors = $null
+            [System.Management.Automation.Language.Parser]::ParseFile(
+              $_.FullName,
+              [ref] $tokens,
+              [ref] $errors
+            ) | Out-Null
+            $syntaxErrors += $errors
+          }
+          if ($syntaxErrors.Count -gt 0) {
+            $syntaxErrors | ForEach-Object { Write-Error $_.Message }
+            exit 1
+          }
+
+      - name: Generate native test coverage
+        if: runner.os == 'Linux' && matrix.node == 22
+        run: node --experimental-test-coverage --test dist/*.test.js ../scripts/*.test.mjs
+
+      - name: Audit production dependencies for high-severity issues
+        run: npm audit --omit=dev --audit-level=high
