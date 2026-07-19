@@ -1155,8 +1155,6 @@ async function readMcpJsonBody(req: IncomingMessage, res: ServerResponse): Promi
       try {
         const rawBuffer = Buffer.concat(chunks);
         const rawString = rawBuffer.toString("utf8");
-        process.stderr.write(`[utf8-debug] Raw buffer length: ${rawBuffer.length}, first 100 bytes: ${rawBuffer.slice(0, 100).toString("hex")}\n`);
-        process.stderr.write(`[utf8-debug] Decoded string (first 200 chars): ${rawString.substring(0, 200)}\n`);
         const parsed = JSON.parse(rawString);
         if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
           textResponse(res, 400, "Invalid JSON body");
