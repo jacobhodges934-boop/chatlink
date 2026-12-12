@@ -48,20 +48,36 @@ async function loadTabs() {
     return;
   }
 
-  tabList.innerHTML = aiTabs
-    .map((tab) => {
-      const host = new URL(tab.url).hostname;
-      const platform = PLATFORM_NAMES[host] ?? host;
-      const title = tab.title?.replace(/ - (ChatGPT|Gemini|Grok|DeepSeek).*/, "") ?? "";
-      return `
-        <div class="tab-item" data-tab-id="${tab.id}" data-window-id="${tab.windowId}">
-          <span class="platform-badge">${platform}</span>
-          <span class="tab-title" title="${tab.title}">${title || "Untitled"}</span>
-          ${tab.active ? '<span class="active-indicator" title="Active tab"></span>' : ""}
-        </div>
-      `;
-    })
-    .join("");
+  const readinessLabels = {
+    ready: "Ready", busy: "Busy / draft", loading: "Loading",
+    sign_in: "Sign in", refresh: "Refresh tab", no_input: "No editor",
+  };
+  const items = await Promise.all(aiTabs.map(async tab => {
+    const item = document.createElement("button");
+    item.type = "button";
+    item.className = "tab-item";
+    item.dataset.tabId = tab.id;
+    item.dataset.windowId = tab.windowId;
+    const badge = document.createElement("span");
+    badge.className = "platform-badge";
+    badge.textContent = PLATFORM_NAMES[new URL(tab.url).hostname];
+    const title = document.createElement("span");
+    title.className = "tab-title";
+    title.textContent = tab.title?.replace(/ - (ChatGPT|Gemini|Grok|DeepSeek).*/, "") || "Untitled";
+    title.title = tab.title;
+    const state = document.createElement("span");
+    state.className = "page-state";
+    const readiness = await chrome.runtime.sendMessage({ type: "probe_tab", tabId: tab.id }).catch(() => "refresh");
+    state.textContent = readinessLabels[readiness] ?? "Refresh tab";
+    item.append(badge, title, state);
+    if (tab.active) {
+      const indicator = document.createElement("span");
+      indicator.className = "active-indicator";
+      item.append(indicator);
+    }
+    return item;
+  }));
+  tabList.replaceChildren(...items);
 
   // Click to focus tab
   for (const item of tabList.querySelectorAll(".tab-item")) {
@@ -78,9 +94,13 @@ async function loadTabs() {
 async function init() {
   const isConnected = await checkConnection();
   dot.className = `dot ${isConnected ? "connected" : "disconnected"}`;
-  statusText.textContent = isConnected
-    ? "MCP server connected"
-    : "MCP server not running — start chatlink-server";
+  statusText.textContent = "Browser linked to MCP";
+  if (!isConnected) {
+    const issue = await chrome.runtime.sendMessage({ type: "last_connection_issue" }).catch(() => null);
+    if (issue === "token_fetch_error") statusText.textContent = "Local service unreachable. Start the agent.";
+    else if (issue === "token_fetch_fail") statusText.textContent = "Pairing failed. Check the local service.";
+    else statusText.textContent = "Browser disconnected. Reconnect or reload the extension.";
+  }
 
   // Show Reconnect button only when disconnected
   reconnectBtn.disabled = isConnected;
@@ -102,7 +122,7 @@ reconnectBtn.addEventListener("click", async () => {
   }, 2000);
 });
 
-refreshBtn.addEventListener("click", loadTabs);
+refreshBtn.addEventListener("click", init);
 
 document.getElementById("diagLink").addEventListener("click", (e) => {
   e.preventDefault();

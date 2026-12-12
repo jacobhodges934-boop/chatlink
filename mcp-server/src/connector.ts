@@ -18,6 +18,7 @@ import {
   type Notification,
   type Result,
 } from "@modelcontextprotocol/sdk/types.js";
+import { randomUUID } from "node:crypto";
 import { spawn } from "node:child_process";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -71,12 +72,22 @@ function spawnDaemon(): void {
 }
 
 async function ensureDaemon(): Promise<void> {
-  if (await fetchHealth()) return;
+  const health = await fetchHealth();
+  if (health) {
+    if (health.version !== SERVER_VERSION) throw new Error(
+      "ChatLink version mismatch. Stop the previous daemon, reload the matching extension and restart the client."
+    );
+    return;
+  }
   spawnDaemon();
 
   const deadline = Date.now() + START_TIMEOUT_MS;
   while (Date.now() < deadline) {
-    if (await fetchHealth()) return;
+    const ready = await fetchHealth();
+    if (ready) {
+      if (ready.version !== SERVER_VERSION) throw new Error("ChatLink version mismatch. Restart the daemon.");
+      return;
+    }
     await sleep(250);
   }
   throw new Error(`ChatLink daemon did not become healthy within ${START_TIMEOUT_MS}ms.`);
@@ -114,10 +125,12 @@ async function connectHttpClient(): Promise<Client> {
 
   const nextClient = new Client({ name: "chatlink-connector", version: SERVER_VERSION }, { capabilities: {} });
   transport.onclose = () => {
+    if (httpTransport !== transport) return;
     client = undefined;
     httpTransport = undefined;
   };
   transport.onerror = (err) => {
+    if (err.name === "AbortError" && httpTransport !== transport) return;
     process.stderr.write(`[ChatLink connector] HTTP transport error: ${String(err)}\n`);
   };
 
@@ -184,7 +197,30 @@ export async function startConnector(): Promise<void> {
     return await withClient((activeClient) => activeClient.listTools(request.params));
   });
   server.server.setRequestHandler(CallToolRequestSchema, async (request) => {
-    return await withClient((activeClient) => activeClient.callTool(request.params, CallToolResultSchema));
+    const { name } = request.params;
+    const sending = name === "delegate_coding_task" || name === "send_chat_message";
+    const args = { ...request.params.arguments };
+    // This ID is for recovery if the response stream breaks. A request without
+    // a client key still uses the daemon's identical-pending-request check.
+    const receiptId = sending && !args.operationId ? randomUUID() : undefined;
+    const meta = receiptId ? { "chatlink/receiptId": receiptId } : undefined;
+    const seconds = Number(args.timeout ?? args.waitSeconds ?? 180);
+    const timeout = (Math.min(900, Math.max(0, seconds || 0)) + 90) * 1000;
+    const invoke = (client: Client) => client.callTool({ name, arguments: args, _meta: meta }, CallToolResultSchema, { timeout });
+    if (!sending) return await withClient(invoke);
+    // A broken response stream does not tell us whether the webpage accepted the message.
+    const active = await getClient();
+    try {
+      return await invoke(active);
+    } catch {
+      await resetClient();
+      return {
+        isError: true, content: [{ type: "text", text: JSON.stringify({
+          taskId: args.operationId ?? receiptId, code: "SUBMISSION_NOT_CONFIRMED", submitted: null, complete: false,
+          retryable: false, next: "Use get_task_status. Check the page if the daemon lost the task.",
+        }) }],
+      };
+    }
   });
   server.server.setRequestHandler(ListResourcesRequestSchema, async (request) => {
     return await withClient((activeClient) => activeClient.listResources(request.params));

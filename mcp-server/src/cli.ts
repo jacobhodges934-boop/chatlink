@@ -3,6 +3,7 @@ import { spawn } from "node:child_process";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { getConfigPath, resolveToken } from "./config.js";
+import { SERVER_VERSION } from "./version.js";
 import { startConnector } from "./connector.js";
 
 const HTTP_PORT = 27183;
@@ -16,6 +17,7 @@ type HealthPayload = {
   instanceId: string;
   version: string;
   bridgeConnected: boolean;
+  bridge?: { bridgeReady: boolean; extensionVersion?: string; lastIssue?: string };
   sessionCount: number;
   uptime: number;
 };
@@ -136,11 +138,18 @@ async function doctor(): Promise<void> {
   const token = resolveToken();
   const checks = [
     { name: "Node.js >= 18", ok: nodeMajor >= 18, detail: process.version },
+    { name: "Server release", ok: health?.version === SERVER_VERSION, detail: (health?.version ?? "offline") + " / local " + SERVER_VERSION },
     { name: "HTTP daemon", ok: Boolean(health), detail: health ? `pid=${health.pid}, sessions=${health.sessionCount}` : "not running" },
     { name: "Bridge port 27182 / Chrome/Edge extension", ok: health?.bridgeConnected === true, detail: health ? (health.bridgeConnected ? "connected" : "not connected") : "daemon not running" },
     { name: "Token config", ok: token.length > 0, detail: getConfigPath() },
   ];
 
+  if (health?.bridge?.lastIssue) process.stdout.write(health.bridge.lastIssue + "\n");
+  if (health?.bridgeConnected) {
+    process.stdout.write("Extension " + (health.bridge?.extensionVersion ?? "unknown") + ". Check extension_status for individual chat pages.\n");
+  } else if (health) {
+    process.stdout.write("Open ChatLink in the browser, reconnect and refresh the chat page.\n");
+  }
   for (const check of checks) {
     process.stdout.write(`${check.ok ? "OK" : "WARN"}  ${check.name}: ${check.detail}\n`);
   }

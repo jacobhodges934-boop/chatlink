@@ -6,7 +6,7 @@ import { ChatLinkError, type ChatLinkErrorCode } from "./types.js";
 import { connectionTimings, protocolTimings } from "./config.js";
 import {
   ServerMessageSchema, ExtensionMessageSchema,
-  AiTabsResultSchema, ChatResultSchema, PageResultSchema,
+  AiTabsResultSchema, OpenedTabSchema, ChatResultSchema, PageResultSchema,
   ArtifactsResultSchema, SendMessageResultSchema, DomDumpResultSchema,
   MAX_WS_FRAME_BYTES, PROTOCOL_VERSION, SendTextSchema,
   type ServerMessage, type AiTab,
@@ -38,6 +38,8 @@ export class ExtensionBridge {
   private client: WebSocket | null = null;
   private pending = new Map<string, PendingRequest>();
   private requestCounter = 0;
+  private extensionVersion?: string;
+  private lastConnectionIssue?: string;
   private readonly token: string;
   private httpServer: ReturnType<typeof createHttpServer> | null = null;
   private state: BridgeState = "idle";
@@ -234,13 +236,15 @@ export class ExtensionBridge {
 
   private handleConnection(ws: WebSocket) {
     this.client = ws;
+    this.extensionVersion = undefined;
 
     ws.on("message", (data) => {
       this.handleIncomingFrame(data);
     });
 
     ws.on("close", () => {
-      if (this.client === ws) this.client = null;
+      if (this.client !== ws) return;
+      this.client = null;
       for (const [id, req] of this.pending) {
         clearTimeout(req.timeout);
         req.reject(
@@ -259,6 +263,7 @@ export class ExtensionBridge {
 
   private rejectProtocolVersion(received: unknown): void {
     const message = `Protocol version mismatch: received ${String(received ?? "missing")}, expected ${PROTOCOL_VERSION}.`;
+    this.lastConnectionIssue = message;
     process.stderr.write(`[ChatLink] ${message}\n`);
     for (const [id, req] of this.pending) {
       clearTimeout(req.timeout);
@@ -299,6 +304,8 @@ export class ExtensionBridge {
     }
     const msg = schemaResult.data;
     if (msg.type === "connected") {
+      this.extensionVersion = msg.version;
+      this.lastConnectionIssue = undefined;
       process.stderr.write("ChatLink extension connected (v" + msg.version + ")" + "\n");
       return;
     }
@@ -309,8 +316,7 @@ export class ExtensionBridge {
       // Reject only pending requests for this specific tab
       const closedTabId = msg.tabId;
       for (const [id, req] of this.pending) {
-        // Only reject requests that target the closed/navigated tab (or untargeted requests as a safety net)
-        if (req.tabId !== undefined && req.tabId !== closedTabId) continue;
+        if (req.tabId !== closedTabId) continue;
         clearTimeout(req.timeout);
         req.reject(this.makeError("TAB_NOT_FOUND", "bridge.tab_lifecycle",
           "Tab " + closedTabId + " was " + (msg.type === "tab_closed" ? "closed" : "navigated away"), id, false,
@@ -439,12 +445,30 @@ export class ExtensionBridge {
   }
 
   isConnected(): boolean {
-    return this.state === "ready" && this.wss !== null && this.client !== null && this.client.readyState === WebSocket.OPEN;
+    return this.state === "ready" && this.wss !== null && this.client !== null && this.client.readyState === WebSocket.OPEN && !!this.extensionVersion;
   }
 
-  async listAiTabs(): Promise<AiTab[]> {
+  diagnostics() {
+    return {
+      bridgeReady: this.state === "ready",
+      connected: this.isConnected(),
+      extensionVersion: this.extensionVersion,
+      protocolVersion: PROTOCOL_VERSION,
+      lastIssue: this.lastConnectionIssue,
+    };
+  }
+
+  async openConversation(url: string): Promise<AiTab> {
     const result = await this.request(
-      { type: "list_ai_tabs" },
+      { type: "open_conversation", url }, OpenedTabSchema,
+      "conversation_opened", protocolTimings.getContentTimeoutMs
+    );
+    return result.tab;
+  }
+
+  async listAiTabs(probe = false): Promise<AiTab[]> {
+    const result = await this.request(
+      { type: "list_ai_tabs", probe },
       AiTabsResultSchema,
       "ai_tabs_result",
       protocolTimings.listTabsTimeoutMs
@@ -494,7 +518,7 @@ export class ExtensionBridge {
     return result.content;
   }
 
-  async sendChatMessage(text: string, tabId?: number, platform?: string, confirmation: "dispatch" | "confirmed" = "confirmed", operationId?: string, startNewChat = false): Promise<{ success: boolean; platform?: string; method?: string; confirmationSignal?: string }> {
+  async sendChatMessage(text: string, tabId?: number, platform?: string, confirmation: "dispatch" | "confirmed" = "confirmed", operationId?: string, startNewChat = false, expectedUrl?: string) {
     const textResult = SendTextSchema.safeParse(text);
     if (!textResult.success) {
       throw this.makeError(
@@ -508,13 +532,13 @@ export class ExtensionBridge {
     }
     const opId = operationId || randomBytes(16).toString("hex");
     const result = await this.request(
-      { type: "send_message", tabId, text, platform, operationId: opId, confirmation, startNewChat },
+      { type: "send_message", tabId, text, platform, operationId: opId, confirmation, startNewChat, expectedUrl },
       SendMessageResultSchema,
       "send_message_result",
       protocolTimings.sendTimeoutMs,
       tabId
     );
-    return { success: result.success, platform: result.platform, method: result.method, confirmationSignal: result.confirmationSignal };
+    return result;
   }
 
   async domDump(tabId?: number): Promise<DomDumpContent> {

@@ -13,7 +13,7 @@
 (function() {
 
 // ── Version marker (bump on every change to force fresh injection) ──────
-var EXTRACTOR_VERSION = 26;
+var EXTRACTOR_VERSION = 27;
 window.__CHATLINK_EXTRACTOR_VERSION__ = EXTRACTOR_VERSION;
 document.documentElement.dataset.chatlinkExtractorVersion = String(EXTRACTOR_VERSION);
 
@@ -44,6 +44,9 @@ function textOf(el) {
     code.replaceWith("`" + code.textContent + "`");
   }
 
+  // Keep rendered line boundaries so multi-line prompts match the submitted text.
+  for (const br of clone.querySelectorAll("br")) br.replaceWith("\n");
+  for (const paragraph of clone.querySelectorAll("p, li")) paragraph.append("\n");
   return (clone.textContent ?? "").replace(/\n{3,}/g, "\n\n").trim();
 }
 
@@ -204,8 +207,9 @@ const EXTRACTORS = {
           const roleEl = article.querySelector("[data-message-author-role]");
           const role = roleEl?.getAttribute("data-message-author-role");
           if (role !== "user" && role !== "assistant") continue;
-          const text = textOf(article);
-          if (text) messages.push({ role, content: text });
+          const text = textOf(roleEl) || textOf(article);
+          const messageId = roleEl.getAttribute("data-message-id") || undefined;
+          if (text) messages.push({ role, content: text, messageId });
         }
         return { messages: messages, totalCount: articles.length, tier: 1 };
       }
@@ -217,9 +221,9 @@ const EXTRACTORS = {
           const role = el.getAttribute("data-message-author-role");
           if (role !== "user" && role !== "assistant") continue;
           const text = textOf(el);
-          if (text) messages.push({ role, content: text });
+          if (text) messages.push({ role, content: text, messageId: el.getAttribute("data-message-id") || undefined });
         }
-        if (messages.length > 0) return messages;
+        if (messages.length > 0) return { messages: messages.slice(sinceIndex), totalCount: messages.length, tier: 2 };
       }
 
       // Tier 3: full text of main content
@@ -2069,7 +2073,7 @@ function isNewChatElement(el) {
   var target = controlFor(el);
   if (!target || !vis(target) || isDisabledControl(target)) return false;
   var text = (collectSignalText(target) + " " + collectSignalText(el)).toLowerCase();
-  if (/new\s+(chat|conversation|thread|notebook)|start\s+new|compose|新聊天|新对话|发起新对话|开启新对话|新建聊天|新建笔记本/.test(text)) return true;
+  if (/new[\s_-]+(chat|conversation|thread|notebook)|start\s+new|compose|新聊天|新对话|发起新对话|开启新对话|新建聊天|新建笔记本/.test(text)) return true;
   return false;
 }
 
@@ -2085,28 +2089,57 @@ function findNewChat() {
   return null;
 }
 
-async function waitInputReady(maxFrames) {
-  maxFrames = maxFrames || 30;
-  for (var i = 0; i < maxFrames; i++) {
-    await waitTick();
-    var input = findInput();
-    if (input) return input;
+function currentAddress() {
+  return location.origin + (location.pathname.replace(/\/+$/, "") || "/");
+}
+
+function assertTarget(platform, expectedUrl) {
+  if (getCfg()?.name !== platform || currentAddress() !== expectedUrl) {
+    throw new Error("TARGET_CHANGED: page changed before sending.");
   }
-  return findInput();
+}
+
+function freshComposer() {
+  const cfg = getCfg();
+  const starts = {
+    chatgpt: /^\/(?:g\/[^/]+(?:\/project)?)?$/,
+    gemini: /^\/(?:u\/\d+\/)?app$/,
+    deepseek: /^\/(?:a\/chat)?$/,
+    grok: /^\/(?:chat)?$/,
+  };
+  const path = location.pathname.replace(/\/+$/, "") || "/";
+  if (!starts[cfg?.name]?.test(path)) return null;
+  const input = findInput();
+  if (!input || input.disabled || input.readOnly || norm(readComp(input))) return null;
+  if (document.querySelector(
+    '[data-message-author-role], [data-testid^="conversation-turn"], user-query, model-response, ' +
+    '.user-query, .model-response, .ds-markdown, [data-testid*="user-message"], [data-testid*="assistant-message"], ' +
+    '[class*="user-message"], [class*="assistant-message"]'
+  )) return null;
+  return input;
 }
 
 async function startNewChatIfRequested(startNewChat) {
   if (!startNewChat) return null;
-  var btn = findNewChat();
-  if (!btn) {
-    var existingInput = findInput();
-    if (existingInput) return existingInput;
-    throw new Error("找不到新聊天按钮: " + location.href);
+  const existing = findInput();
+  if (existing && norm(readComp(existing))) throw new Error("DRAFT_PRESENT: save your draft before starting a new chat.");
+  if (!freshComposer()) {
+    const button = findNewChat();
+    if (!button) throw new Error("NEW_CHAT_NOT_CONFIRMED: new chat control was not found.");
+    button.click();
   }
-  btn.click();
-  var input = await waitInputReady(40);
-  if (!input) throw new Error("新聊天页面没有出现输入框: " + location.href);
-  return input;
+  // SPA navigation may leave the previous composer mounted for several frames.
+  const deadline = performance.now() + 8000;
+  let readySince = 0;
+  let lastInput = null;
+  do {
+    await waitTick();
+    const input = freshComposer();
+    if (input && input === lastInput && performance.now() - readySince >= 150) return input;
+    if (input !== lastInput) readySince = performance.now();
+    lastInput = input;
+  } while (performance.now() < deadline);
+  throw new Error("NEW_CHAT_NOT_CONFIRMED: the page did not reach a blank conversation.");
 }
 
 // ── Performance-optimized send message ──────────────────────────────────
@@ -2212,9 +2245,14 @@ async function sendMessage(text,confirmation,options){
   var started=performance.now();
   if(!text||!text.trim())throw new Error("消息不能为空");
   if(!SEND_CONFIRMATION_MODES.has(confirmation))throw new Error("无效confirmation: "+confirmation);
-  var newInput=await startNewChatIfRequested(!!options.startNewChat);
+  assertTarget(options.platform, options.expectedUrl);
+  const newInput = await startNewChatIfRequested(!!options.startNewChat);
+  const target = options.startNewChat ? currentAddress() : options.expectedUrl;
+  assertTarget(options.platform, target);
   var input=newInput||findInput();
   if(!input)throw new Error("找不到输入框: "+location.href);
+  if (norm(readComp(input))) throw new Error("DRAFT_PRESENT: the composer already contains a draft.");
+  if (input.disabled || input.readOnly) throw new Error("TAB_BUSY: composer unavailable.");
   var btn=await fillInput(input,text);
   // Give Angular/React frameworks time to process input and enable send controls
   if (options.startNewChat) { await waitTick(); await waitTick(); }
@@ -2233,7 +2271,14 @@ async function sendMessage(text,confirmation,options){
     if(form&&form.requestSubmit){method="form";sendAction=function(){form.requestSubmit();};}
     else{method="enter";sendAction=function(){input.dispatchEvent(new KeyboardEvent("keydown",{key:"Enter",code:"Enter",keyCode:13,bubbles:true,composed:true}));};}
   }
-  var cfg=getCfg?getCfg():{};
+  const submit = sendAction;
+  sendAction = function() {
+    assertTarget(options.platform, target);
+    if (input !== findInput() || norm(readComp(input)) !== norm(text) || (btn && !btn.isConnected)) {
+      throw new Error("TARGET_CHANGED: the editor changed before submission.");
+    }
+    submit();
+  };
   primeAssistantTurnProbe();
   if(confirmation==="dispatch"){await Promise.resolve().then(sendAction);return{ok:true,sent:true,confirmed:false,confirmation:"dispatch",confirmationSignal:"dispatched",platform:cfg.name||"unknown",site:cfg.name||"unknown",method:(options.startNewChat?"new_chat+":"")+method,url:location.href,durationMs:Math.round(performance.now()-started)};}
   var r=await waitSubmission({input:input,text:text,sendAction:sendAction});
@@ -2341,8 +2386,27 @@ function domDump() {
 }
 
 function chatlinkMessageHandler(request,sender,sendResponse){
-  if(request.type==="__CHATLINK_DIAGNOSTICS__"){sendResponse({version:EXTRACTOR_VERSION,cfgName:getCfg?getCfg()?.name:null,hasConfirmationSignal:true,hasGetCfgNameFix:true});return true;}
-  if(request.type==="SEND_MESSAGE"){sendMessage(request.text||request.message,request.confirmation||"confirmed",{startNewChat:!!request.startNewChat}).then(sendResponse).catch(function(e){sendResponse({ok:false,sent:false,error:e.message});});return true;}
+  if (request.type === "__CHATLINK_DIAGNOSTICS__") {
+    const cfg = getCfg();
+    let readiness;
+    if (request.probe && cfg) {
+      const input = findInput();
+      if (detectErrorState(cfg)?.code === "AUTH_REQUIRED") readiness = "sign_in";
+      else if (!input) readiness = "no_input";
+      else if (input.disabled || input.readOnly || norm(readComp(input)) || hasActiveStopSignal(cfg) || hasActiveBusySignal(cfg)) readiness = "busy";
+      else readiness = "ready";
+    }
+    sendResponse({ version: EXTRACTOR_VERSION, cfgName: cfg?.name ?? null, readiness });
+    return true;
+  }
+  if (request.type === "SEND_MESSAGE") {
+    sendMessage(request.text, request.confirmation ?? "confirmed", {
+      startNewChat: !!request.startNewChat,
+      expectedUrl: request.expectedUrl,
+      platform: request.platform,
+    }).then(sendResponse, error => sendResponse({ ok: false, sent: false, error: error.message }));
+    return true;
+  }
   if(request.type==="EXTRACT_CHAT")sendResponse(extractChat(request.sinceIndex||0));
   if(request.type==="EXTRACT_PAGE")sendResponse(extractPage());
   if(request.type==="EXTRACT_ARTIFACTS"){extractArtifacts(request.includeLinks||false,request.maxLinks||10).then(sendResponse);return true;}

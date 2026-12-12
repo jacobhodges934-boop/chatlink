@@ -35,7 +35,6 @@ export interface CompletionObservation {
   eligible?: boolean;
   completionIdle?: boolean;
   latestAssistantOnly?: boolean;
-  missingTextConfirms?: boolean;
 }
 
 export interface CompletionDecision {
@@ -227,17 +226,17 @@ export function reconcileFinalRead(
     latestAssistantOnly: observation.latestAssistantOnly,
   });
 
-  if (finalText === state.lastAssistantText || (!finalText && observation.missingTextConfirms)) {
+  if (!finalText || observation.eligible === false || observation.isGenerating === true) {
+    return { kind: "continue", text: state.lastAssistantText, state: resetCompletionStability(state, observation.now) };
+  }
+
+  if (finalText === state.lastAssistantText) {
     return {
       kind: "verify",
       reason: state.pendingVerificationReason ?? "content_stability",
       text: state.lastAssistantText,
       state,
     };
-  }
-
-  if (!finalText) {
-    return { kind: "continue", text: state.lastAssistantText, state };
   }
 
   const next = {

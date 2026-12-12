@@ -39,9 +39,12 @@ if ($Client -eq "opencode" -or $Client -eq "shared") {
 
 Write-Host "[3/5] Installing dependencies and building..." -ForegroundColor Yellow
 Push-Location "$repoRoot\mcp-server"
-npm install 2>&1 | Out-Null
-npm run build 2>&1 | Out-Null
-Pop-Location
+try {
+    npm ci
+    if ($LASTEXITCODE -ne 0) { throw "ChatLink build failed. Check the npm output." }
+} finally {
+    Pop-Location
+}
 Write-Host "  OK   MCP Server built" -ForegroundColor Green
 
 Write-Host "[4/5] Configuring MCP clients..." -ForegroundColor Yellow
@@ -51,8 +54,18 @@ $mergeScript = "$repoRoot\scripts\merge-opencode-config.mjs"
 
 function Merge-OpenCodeConfig {
     param([string]$ConfigPath, [ValidateSet("solo", "shared")][string]$Mode)
-    & node $mergeScript --config $ConfigPath --mode $Mode --server $serverPath --connector $connectorPath
-    if ($LASTEXITCODE -ne 0) { throw "Failed to update OpenCode config. Existing config was left unchanged." }
+    $version = "auto"
+    if ($hasOpenCode) {
+        $version = (& opencode --version | Select-Object -Last 1)
+        if ($LASTEXITCODE -ne 0 -or -not $version) { throw "Cannot read OpenCode version." }
+    }
+    if (-not (Test-Path -LiteralPath $ConfigPath) -and (Test-Path -LiteralPath ($ConfigPath + "c"))) {
+        $ConfigPath += "c"
+    }
+    & node $mergeScript --config $ConfigPath --mode $Mode --server $serverPath --connector $connectorPath --version $version
+    if ($LASTEXITCODE -ne 0) { throw "Failed to update OpenCode config." }
+    & node "$repoRoot\mcp-server\scripts\check-tools.mjs" $Mode
+    if ($LASTEXITCODE -ne 0) { throw "Config written. MCP tool discovery failed. Check ChatLink service versions and port ownership." }
 }
 
 function Register-ClaudeSolo {

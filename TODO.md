@@ -11,7 +11,7 @@
 - [x] **Supported agents narrowed** — public docs and install scripts only describe Claude Code and OpenCode.
 - [x] **Supported AI platforms narrowed** — public docs and tool descriptions only describe ChatGPT, Gemini, DeepSeek, and Grok.
 - [x] **Chrome/Edge wording** — public docs describe one Chromium browser extension that can be loaded from Chrome or Edge.
-- [x] **OpenCode MCP config shape** — installers write `mcp.chatlink.command` as an array and migrate the old `mcpServers.chatlink` entry.
+- [x] **OpenCode MCP config shape** — installers select the OpenCode V1 or V2 layout and verify the MCP catalog.
 - [x] **Agent installer helper** — optional Windows helper installs Claude Code and/or OpenCode CLI without changing model keys or login state.
 - [x] **Project positioning docs** — README stays short while `docs/WHY_CHATLINK.md` and `docs/RESOURCES.md` carry philosophy, Codex comparison, and optional resources.
 - [ ] **Internal adapter cleanup** — untested adapters remain in the codebase for now but are not public product commitments.

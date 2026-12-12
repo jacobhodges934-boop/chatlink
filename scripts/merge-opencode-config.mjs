@@ -70,14 +70,23 @@ export function stripJsonComments(input) {
   return output;
 }
 
-export function buildMcpEntry(mode, serverPath, connectorPath) {
-  if (mode === "solo") {
-    return { type: "local", command: ["node", serverPath], enabled: true, timeout: 15000 };
+export function detectOpenCodeMajor(version, config = {}) {
+  const match = String(version ?? "").trim().match(/^v?(\d+)(?:\.|$)/);
+  if (match) {
+    if (match[1] === "1" || match[1] === "2") return Number(match[1]);
+    throw new Error("Unsupported OpenCode major version. Set the target to 1 or 2.");
   }
-  if (mode === "shared") {
-    return { type: "local", command: ["node", connectorPath, "connect"], enabled: true, timeout: 15000 };
-  }
-  throw new Error(`Unsupported OpenCode mode: ${mode}`);
+  if (version && version !== "auto") throw new Error("Unable to read the OpenCode version.");
+  if (config.mcp?.servers !== undefined) return 2;
+  if (config.mcp && Object.keys(config.mcp).length > 0) return 1;
+  return 2;
+}
+
+export function buildMcpEntry(mode, serverPath, connectorPath, major = 1) {
+  if (mode !== "solo" && mode !== "shared") throw new Error("Unsupported OpenCode mode.");
+  const command = mode === "solo" ? ["node", serverPath] : ["node", connectorPath, "connect"];
+  if (major === 2) return { type: "local", command, protocol: "legacy", timeout: { execution: 1_020_000 } };
+  return { type: "local", command, enabled: true, timeout: 1_020_000 };
 }
 
 function validateConfig(config) {
@@ -90,7 +99,7 @@ function validateConfig(config) {
   }
 }
 
-export async function mergeOpenCodeConfig({ configPath, mode, serverPath, connectorPath }) {
+export async function mergeOpenCodeConfig({ configPath, mode, serverPath, connectorPath, version }) {
   const resolvedPath = resolve(configPath);
   let config = {};
   let original;
@@ -111,7 +120,23 @@ export async function mergeOpenCodeConfig({ configPath, mode, serverPath, connec
   validateConfig(config);
 
   config.mcp = { ...(config.mcp ?? {}) };
-  config.mcp.chatlink = buildMcpEntry(mode, serverPath, connectorPath);
+  const major = version === undefined
+    ? (config.mcp.servers === undefined ? 1 : 2)
+    : detectOpenCodeMajor(version, config);
+  const entry = buildMcpEntry(mode, serverPath, connectorPath, major);
+  if (config.mcp.servers !== undefined && !isPlainObject(config.mcp.servers)) {
+    throw new Error("OpenCode mcp.servers must be an object.");
+  }
+  if (major === 2) {
+    config.mcp.servers = { ...config.mcp.servers, chatlink: entry };
+    delete config.mcp.chatlink;
+  } else {
+    if (config.mcp.servers?.chatlink !== undefined) {
+      delete config.mcp.servers.chatlink;
+      if (Object.keys(config.mcp.servers).length === 0) delete config.mcp.servers;
+    }
+    config.mcp.chatlink = entry;
+  }
 
   if (config.mcpServers?.chatlink !== undefined) {
     const remaining = { ...config.mcpServers };
@@ -125,16 +150,18 @@ export async function mergeOpenCodeConfig({ configPath, mode, serverPath, connec
   const tempPath = `${resolvedPath}.chatlink.tmp-${process.pid}-${randomUUID()}`;
   await mkdir(configDir, { recursive: true });
 
+  const serialized = JSON.stringify(config, null, 2) + "\n";
+  if (original === serialized) return { configPath: resolvedPath, config, major };
   if (original !== undefined) await copyFile(resolvedPath, backupPath);
   try {
-    await writeFile(tempPath, `${JSON.stringify(config, null, 2)}\n`, "utf8");
+    await writeFile(tempPath, serialized, "utf8");
     await rename(tempPath, resolvedPath);
   } catch (error) {
     await rm(tempPath, { force: true }).catch(() => {});
     throw error;
   }
 
-  return { configPath: resolvedPath, backupPath: original === undefined ? undefined : backupPath, config };
+  return { configPath: resolvedPath, backupPath: original === undefined ? undefined : backupPath, config, major };
 }
 
 function parseArguments(argv) {
@@ -158,8 +185,9 @@ async function main() {
     mode: options.mode,
     serverPath: options.server,
     connectorPath: options.connector,
+    version: options.version ?? "auto",
   });
-  process.stdout.write(`OpenCode config updated: ${result.configPath}\n`);
+  process.stdout.write(`OpenCode V${result.major} config updated: ${result.configPath}\n`);
   if (result.backupPath) process.stdout.write(`Previous config backed up: ${result.backupPath}\n`);
 }
 

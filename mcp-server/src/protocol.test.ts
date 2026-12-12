@@ -28,3 +28,15 @@ test("send text schema enforces the wire limit", () => {
   assert.equal(SendTextSchema.safeParse("").success, false);
   assert.equal(SendTextSchema.safeParse("x".repeat(MAX_SEND_TEXT_LENGTH + 1)).success, false);
 });
+
+test("v2 routing, tab readiness and send receipts survive validation", () => {
+  const base = { protocolVersion: PROTOCOL_VERSION, requestId: "r" };
+  const url = "https://chatgpt.com/c/final";
+  const tab = { tabId: 3, platform: "ChatGPT", active: true, windowId: 2, title: "Q", url, readiness: "ready" };
+  ServerMessageSchema.parse({ ...base, type: "open_conversation", url });
+  ServerMessageSchema.parse({ ...base, type: "list_ai_tabs", probe: true });
+  ExtensionMessageSchema.parse({ ...base, type: "conversation_opened", tab });
+  ExtensionMessageSchema.parse({ ...base, type: "send_message_result", success: true, url });
+  const list = ExtensionMessageSchema.parse({ ...base, type: "ai_tabs_result", tabs: [tab] });
+  assert.equal(list.type === "ai_tabs_result" && list.tabs[0].readiness, "ready");
+});

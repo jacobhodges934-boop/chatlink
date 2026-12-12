@@ -6,8 +6,8 @@
 
 const MCP_TOKEN_URL = "http://127.0.0.1:27182/token";
 const MCP_SERVER_BASE = "ws://127.0.0.1:27182";
-const PROTO_VERSION = 1;
-const EXPECTED_EXTRACTOR_VERSION = 26;
+const PROTO_VERSION = 2;
+const EXPECTED_EXTRACTOR_VERSION = 27;
 const MAX_SEND_TEXT_LENGTH = 512 * 1024;
 const connectionTimings = Object.freeze({
   reconnectMs: 3000,
@@ -53,6 +53,9 @@ async function diagLog(event, detail) {
 
 function classifyErrorCode(message) {
   const lower = String(message || "").toLowerCase();
+  for (const code of ["TARGET_CHANGED", "NEW_CHAT_NOT_CONFIRMED", "DRAFT_PRESENT", "TASK_CONFLICT", "TAB_BUSY"]) {
+    if (lower.startsWith(code.toLowerCase())) return code;
+  }
   if (lower.includes("content script") || lower.includes("receiving end") || lower.includes("could not establish connection") || lower.includes("no response from content script")) {
     return "CONTENT_SCRIPT_MISSING";
   }
@@ -65,7 +68,7 @@ function classifyErrorCode(message) {
 }
 
 function isRetryableErrorCode(code) {
-  return code === "CONTENT_SCRIPT_MISSING" || code === "SUBMISSION_NOT_CONFIRMED" || code === "TAB_NOT_FOUND";
+  return code === "CONTENT_SCRIPT_MISSING" || code === "TAB_NOT_FOUND";
 }
 
 function sendError(requestId, stage, errOrMessage, details) {
@@ -90,7 +93,7 @@ function isSupportedAiChatUrl(url) {
   } catch (e) {
     return false;
   }
-  if (!AI_HOSTNAMES.has(parsed.hostname)) return false;
+  if (!AI_HOSTNAMES.has(parsed.hostname) || parsed.protocol !== "https:" || parsed.port || parsed.username || parsed.password) return false;
   return true;
 }
 
@@ -176,6 +179,8 @@ async function connect() {
     }
     ws = null;
   }
+  connected = false;
+  updateBadge(false);
   await diagLog("connect", "attempting...");
 
   const token = await fetchToken();
@@ -189,7 +194,9 @@ async function connect() {
     return;
   }
 
+  const connection = ws;
   ws.addEventListener("open", async () => {
+    if (ws !== connection) return;
     connected = true;
     clearTimeout(reconnectTimer);
     clearInterval(pingTimer);
@@ -202,6 +209,7 @@ async function connect() {
   });
 
   ws.addEventListener("message", (event) => {
+    if (ws !== connection) return;
     let msg;
     try {
       msg = JSON.parse(event.data);
@@ -213,6 +221,7 @@ async function connect() {
   });
 
   ws.addEventListener("close", async (event) => {
+    if (ws !== connection) return;
     connected = false;
     ws = null;
     clearInterval(pingTimer);
@@ -247,11 +256,11 @@ function updateBadge(isConnected) {
 const tabSendQueues = new Map();
 const completedSendOps = new Map();
 const inFlightSendOps = new Set(); // prevent concurrent same-operation sends
-const SEND_OP_TTL_MS = 2 * 60 * 1000;
+const SEND_OP_TTL_MS = 60 * 60 * 1000;
 const DEDUP_STORAGE_KEY = "completedSendOps";
 
 // Restore dedup cache from session storage on Service Worker startup
-(async function restoreDedupCache() {
+const dedupReady = (async function restoreDedupCache() {
   try {
     const stored = await chrome.storage.session.get(DEDUP_STORAGE_KEY);
     const entries = stored[DEDUP_STORAGE_KEY];
@@ -270,14 +279,15 @@ function enqueueTabSend(tabId, fn) {
   const prev = tabSendQueues.get(tabId) ?? Promise.resolve();
   const next = prev.catch(() => {}).then(fn);
   tabSendQueues.set(tabId, next);
-  next.finally(() => { if (tabSendQueues.get(tabId) === next) tabSendQueues.delete(tabId); });
+  const clear = () => { if (tabSendQueues.get(tabId) === next) tabSendQueues.delete(tabId); };
+  next.then(clear, clear);
   return next;
 }
 
 function getDedupResult(operationId) {
   if (!operationId) return null;
   // Reject concurrent in-flight duplicates
-  if (inFlightSendOps.has(operationId)) return { error: "DUPLICATE_IN_FLIGHT", sent: false, ok: false, success: false };
+  if (inFlightSendOps.has(operationId)) throw new Error("TAB_BUSY: this operation is already in flight.");
   const c = completedSendOps.get(operationId);
   if (!c) return null;
   if (Date.now() - c.ts > SEND_OP_TTL_MS) { completedSendOps.delete(operationId); return null; }
@@ -287,6 +297,9 @@ function getDedupResult(operationId) {
 function setDedupResult(operationId, result) {
   if (!operationId) return;
   completedSendOps.set(operationId, { ts: Date.now(), result });
+  for (const [key, entry] of completedSendOps) {
+    if (Date.now() - entry.ts >= SEND_OP_TTL_MS || completedSendOps.size > 128) completedSendOps.delete(key);
+  }
   // Persist to session storage so cache survives Service Worker restart
   try {
     const entries = [];
@@ -295,14 +308,14 @@ function setDedupResult(operationId, result) {
         entries.push({ op: k, ts: v.ts, result: v.result });
       }
     });
-    chrome.storage.session.set({ [DEDUP_STORAGE_KEY]: entries.slice(-20) });
+    chrome.storage.session.set({ [DEDUP_STORAGE_KEY]: entries }).catch(() => {});
   } catch (_) { /* storage unavailable — continue with memory-only */ }
 }
 
 // ── Server message handlers ─────────────────────────────────────────────
 
 // ── Protocol validation guards (lightweight, no Zod) ────────────────────
-const SUPPORTED_SERVER_TYPES = new Set(["list_ai_tabs", "list_all_tabs", "get_chat", "get_page", "get_artifacts", "send_message", "dom_dump"]);
+const SUPPORTED_SERVER_TYPES = new Set(["list_ai_tabs", "open_conversation", "list_all_tabs", "get_chat", "get_page", "get_artifacts", "send_message", "dom_dump"]);
 const MAX_REQ_ID = 128;
 
 function validateServerMessage(msg) {
@@ -353,12 +366,13 @@ function handleServerMessage(raw) {
   }
   const msg = raw;
   switch (msg.type) {
-    case "list_ai_tabs":    return handleListAiTabs(msg.requestId);
+    case "list_ai_tabs":    return handleListAiTabs(msg.requestId, msg.probe);
+    case "open_conversation": return handleOpenConversation(msg.requestId, msg.url);
     case "list_all_tabs":   return handleListAllTabs(msg.requestId);
     case "get_chat":        return handleGetContent(msg.requestId, msg.tabId, "chat", msg.sinceIndex);
     case "get_page":        return handleGetContent(msg.requestId, msg.tabId, "page");
     case "get_artifacts":   return handleGetArtifacts(msg.requestId, msg.tabId, msg.includeLinks ?? false, msg.maxLinks ?? 10);
-    case "send_message":    return handleSendMessage(msg.requestId, msg.tabId, msg.text, msg.platform, msg.operationId, msg.confirmation, msg.startNewChat ?? false);
+    case "send_message":    return handleSendMessage(msg.requestId, msg.tabId, msg.text, msg.platform, msg.operationId, msg.confirmation, msg.startNewChat ?? false, msg.expectedUrl);
     case "dom_dump":        return handleDomDump(msg.requestId, msg.tabId);
     default:
       console.warn("[ChatLink] Unknown message type:", msg.type);
@@ -377,16 +391,77 @@ async function handleListAllTabs(requestId) {
   } catch (err) { sendError(requestId, "background.list_all_tabs", err); }
 }
 
-async function handleListAiTabs(requestId) {
+function describeTab(tab) {
+  return {
+    tabId: tab.id, url: tab.url, title: tab.title ?? "", platform: platformForUrl(tab.url),
+    active: tab.active, windowId: tab.windowId,
+  };
+}
+
+function pageAddress(value) {
+  const url = new URL(value);
+  return url.origin + (url.pathname.replace(/\/+$/, "") || "/");
+}
+
+async function probeTab(tab) {
+  if (tab.status === "loading") return "loading";
+  const info = await chrome.tabs.sendMessage(tab.id, { type: "__CHATLINK_DIAGNOSTICS__", probe: true }).catch(() => null);
+  if (info?.version !== EXPECTED_EXTRACTOR_VERSION || info.cfgName !== platformForUrl(tab.url).toLowerCase()) return "refresh";
+  return info.readiness ?? "refresh";
+}
+
+async function handleListAiTabs(requestId, probe) {
   try {
     const allTabs = await chrome.tabs.query({});
-    const aiTabs = allTabs.filter((tab) => {
-      return isSupportedAiChatUrl(tab.url);
-    }).map((tab) => {
-      return { tabId: tab.id, url: tab.url, title: tab.title ?? "", platform: platformForUrl(tab.url), active: tab.active, windowId: tab.windowId };
-    });
-    send({ type: "ai_tabs_result", requestId, tabs: aiTabs });
+    const tabs = await Promise.all(allTabs.filter(tab => isSupportedAiChatUrl(tab.url)).map(async tab => ({
+      ...describeTab(tab), readiness: probe ? await probeTab(tab) : undefined,
+    })));
+    send({ type: "ai_tabs_result", requestId, tabs });
   } catch (err) { sendError(requestId, "background.list_ai_tabs", err); }
+}
+
+async function handleOpenConversation(requestId, address) {
+  try {
+    const paths = {
+      ChatGPT: /^\/(?:g\/[^/]+\/)?c\/[\w-]+$/,
+      Gemini: /^\/(?:u\/\d+\/)?app\/[\w-]+$/,
+      DeepSeek: /^\/a\/chat\/s\/[\w-]+$/,
+      Grok: /^\/(?:c|chat)\/[\w-]+$/,
+    };
+    const platform = platformForUrl(address);
+    const fresh = ["https://chatgpt.com/", "https://gemini.google.com/app",
+      "https://chat.deepseek.com/", "https://grok.com/"].includes(address);
+    if (!platform || (!fresh && !paths[platform].test(new URL(address).pathname)) || pageAddress(address) !== address) {
+      throw new Error("TARGET_CHANGED: expected a private conversation or supported start page.");
+    }
+    const opened = await chrome.tabs.create({ url: address, active: false });
+    const deadline = Date.now() + 15000;
+    while (Date.now() < deadline) {
+      const tab = await chrome.tabs.get(opened.id);
+      if (tab.status === "complete" && tab.url && tab.url !== "about:blank") {
+        if (pageAddress(tab.url) !== address) throw new Error("TARGET_CHANGED: check the login and conversation URL.");
+        const info = await ensureContentScript(tab.id);
+        if (info.cfgName !== platform.toLowerCase()) throw new Error("TARGET_CHANGED: unexpected chat platform.");
+        if (fresh) {
+          // The content script checks for a stable empty conversation again immediately before sending.
+          if (await probeTab(tab) === "ready") {
+            send({ type: "conversation_opened", requestId, tab: describeTab(tab) });
+            return;
+          }
+          await sleep(200);
+          continue;
+        }
+        const chat = await chrome.tabs.sendMessage(tab.id, { type: "EXTRACT_CHAT", sinceIndex: 0 });
+        if (chat?.url && pageAddress(chat.url) === address && chat.extractionMeta?.confidence !== "low" &&
+            chat.messages?.some(turn => turn.role === "user")) {
+          send({ type: "conversation_opened", requestId, tab: describeTab(tab) });
+          return;
+        }
+      }
+      await sleep(200);
+    }
+    throw new Error("Chat page is not ready. Check login and refresh the tab.");
+  } catch (err) { sendError(requestId, "background.open_conversation", err); }
 }
 
 async function handleGetContent(requestId, targetTabId, mode, sinceIndex) {
@@ -517,85 +592,48 @@ async function ensureContentScript(tabId) {
   })();
 
   injectionPromises.set(tabId, promise);
-  promise.finally(() => { injectionPromises.delete(tabId); });
+  const clear = () => injectionPromises.delete(tabId);
+  promise.then(clear, clear);
   return promise;
 }
 
-async function handleSendMessage(requestId, targetTabId, text, platform, operationId, confirmation, startNewChat) {
+async function handleSendMessage(requestId, targetTabId, text, platform, operationId, confirmation, startNewChat, expectedUrl) {
+  let reserved = false;
   try {
-    if (!text || typeof text !== "string" || text.trim().length === 0) {
-      sendError(requestId, "background.send_message.validate", "No text provided to send.");
-      return;
+    if (!text?.trim() || !targetTabId || !platform || !expectedUrl || !operationId) {
+      throw new Error("TARGET_CHANGED: a complete destination and operation ID are required.");
     }
-
-    // Dedup check
-    if (operationId) {
-      const dup = getDedupResult(operationId);
-      if (dup) { send({ type: "send_message_result", requestId, ...dup }); return; }
-      inFlightSendOps.add(operationId);
-    }
-
-    let tab;
-    if (targetTabId) {
-      tab = await chrome.tabs.get(targetTabId);
-      if (!tab?.url || !isSupportedAiChatUrl(tab.url)) {
-        sendError(requestId, "background.send_message.find_tab", "Target tab is not an AI chat page."); return;
+    await dedupReady;
+    const previous = getDedupResult(operationId);
+    if (previous) throw new Error("TASK_CONFLICT: this ID has already been dispatched. Check the original conversation.");
+    inFlightSendOps.add(operationId);
+    reserved = true;
+    const result = await enqueueTabSend(targetTabId, async () => {
+      const tab = await chrome.tabs.get(targetTabId);
+      if (platformForUrl(tab.url).toLowerCase() !== platform || pageAddress(tab.url) !== expectedUrl) {
+        throw new Error("TARGET_CHANGED: tab no longer matches the requested conversation.");
       }
-    } else {
-      const tabs = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
-      tab = tabs.find(t => isSupportedAiChatUrl(t.url));
-      if (!tab) {
-        sendError(requestId, "background.send_message.find_tab", "No active AI chat tab. Open ChatGPT, Gemini, DeepSeek, or Grok first."); return;
-      }
-    }
-    if (!tab?.id) { sendError(requestId, "background.send_message.find_tab", "Tab not found."); return; }
-
-    if (!platform) {
-      platform = platformForUrl(tab.url).toLowerCase();
-    }
-
-    // Serial queue per tab — no auto-focus (just send via content script)
-    const result = await enqueueTabSend(tab.id, async () => {
-      try {
-        await ensureContentScript(tab.id);
-        return await chrome.tabs.sendMessage(tab.id, {
-          type: "SEND_MESSAGE",
-          text: text.trim(),
-          platform,
-          confirmation: confirmation ?? "confirmed",
-          startNewChat: !!startNewChat,
-        });
-      } catch (e) {
-        const msg = e instanceof Error ? e.message : String(e);
-        if (msg.includes("Receiving end does not exist") || msg.includes("Could not establish connection")) {
-          throw new Error("Chat page not ready — refresh the ChatGPT, Gemini, DeepSeek, or Grok tab and try again.");
-        }
-        throw e;
-      }
+      await ensureContentScript(tab.id);
+      // Record dispatch before crossing into the page, including ambiguous disconnects.
+      setDedupResult(operationId, { dispatched: true });
+      return chrome.tabs.sendMessage(tab.id, {
+        type: "SEND_MESSAGE", text: text.trim(), platform, expectedUrl,
+        confirmation: confirmation ?? "confirmed", startNewChat: !!startNewChat,
+      });
     });
-
-    if (!result) {
-      sendError(requestId, "background.send_message.content_script", "No response from content script. Refresh the chat page and try again.");
-      return;
+    if (!result) throw new Error("No response from content script. Check the original tab.");
+    if (result.error) throw new Error(result.error);
+    if (result.platform !== platform || platformForUrl(result.url).toLowerCase() !== platform) {
+      throw new Error("TARGET_CHANGED: unexpected page after submission.");
     }
-    if (result.error) {
-      sendError(requestId, "background.send_message.content_script", result.error);
-      return;
-    }
-
-    const tabPlatform = platformForUrl(tab.url).toLowerCase();
-    const r = {
-      success: !!(result.ok || result.success),
-      sent: !!(result.sent ?? result.ok ?? result.success),
-      platform: result.platform || result.site || platform || tabPlatform || "unknown",
-      method: result.method,
-      confirmationSignal: result.confirmationSignal,
-    };
-    if (operationId) { inFlightSendOps.delete(operationId); setDedupResult(operationId, r); }
-    send({ type: "send_message_result", requestId, ...r });
+    send({
+      type: "send_message_result", requestId, success: !!result.ok, sent: !!result.sent,
+      url: result.url, platform: result.platform, method: result.method, confirmationSignal: result.confirmationSignal,
+    });
   } catch (err) {
-    if (operationId) inFlightSendOps.delete(operationId);
     sendError(requestId, "background.send_message", err);
+  } finally {
+    if (reserved) inFlightSendOps.delete(operationId);
   }
 }
 
@@ -606,8 +644,20 @@ function sleep(ms) { return new Promise((resolve) => setTimeout(resolve, ms)); }
 // ── Popup status channel ────────────────────────────────────────────────
 chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
   if (msg?.type === "get_status") {
-    sendResponse({ connected, readyState: ws?.readyState ?? null });
+    sendResponse({ connected, readyState: ws?.readyState ?? null, version: VERSION });
     return false;
+  }
+  if (msg?.type === "probe_tab" && Number.isInteger(msg.tabId)) {
+    chrome.tabs.get(msg.tabId).then(tab => isSupportedAiChatUrl(tab.url) ? probeTab(tab) : "refresh")
+      .then(sendResponse, () => sendResponse("refresh"));
+    return true;
+  }
+  if (msg?.type === "last_connection_issue") {
+    chrome.storage.local.get("diagnostics").then(({ diagnostics }) => {
+      const issue = (diagnostics ?? []).reverse().find(log => ["ws_close", "token_fetch_error", "token_fetch_fail"].includes(log.event));
+      sendResponse(issue?.event ?? null);
+    }, () => sendResponse(null));
+    return true;
   }
   if (msg?.type === "force_reconnect") {
     clearTimeout(reconnectTimer);

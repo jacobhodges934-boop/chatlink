@@ -75,9 +75,9 @@ Then:
 
 Chrome and Edge use the same extension folder. ChatLink is a Chromium Manifest V3 extension, so no separate Edge build is needed.
 
-### Upgrading From 0.5.x
+### Upgrading to 0.7.0
 
-ChatLink 0.6.0 adds a required internal protocol version. Update the MCP server and browser extension together, click **Reload** for ChatLink in `chrome://extensions` or `edge://extensions`, then refresh every open AI chat tab before reconnecting an agent.
+ChatLink 0.7.0 uses bridge protocol 2. Finish active work, then stop the old shared daemon with `node mcp-server/dist/cli.js stop`. Update the MCP server and browser extension together, click **Reload** for ChatLink in `chrome://extensions` or `edge://extensions`, then refresh every open AI chat tab before reconnecting an agent.
 
 ## Verify
 
@@ -134,44 +134,25 @@ If several supported AI tabs are open, first ask:
 
 Then tell the agent which platform or tab to use.
 
-If the target AI page is already answering a previous question, ChatLink Mode should wait for that answer to finish before sending your new request. The agent should not ask you to decide whether to wait; `delegate_coding_task` handles that automatically. If waiting times out, open a fresh tab for that AI platform or manually stop the current webpage generation, then try again.
+### Sending and resuming a question
 
-After sending, ChatLink also reads the AI answer back automatically. The normal path uses `delegate_coding_task`: it watches browser generation signals, checks that the answer text has stopped changing, performs a final read, and returns the new assistant reply. If structured chat extraction ever looks incomplete or stale, ask the agent to read the page content from that same tab; ChatLink can fall back to `get_page_content` to capture the visible AI webpage text.
+Use ChatLink for explicit browser actions. A question about Chat or Work modes does not request an action. To ask for a second opinion, try “用 ChatLink 把这个问题发到指定的 ChatGPT 对话”. To inspect a reply, try “读取这条网页对话的最后一轮”.
 
-### Mode Words You Can Use
+Pass a private conversation link as `conversationUrl` to continue a chat. A closed conversation can be reopened in a background tab. With multiple matches, supply `tabId`. For a separate conversation, omit the URL and pass `startNewChat: true`. If the specified platform has no matching tab, a fresh request can open its start page in the background. Sending stops if the page changes, contains a draft, or fails to reach a blank conversation.
 
-The recommended user-facing name is **ChatLink Mode**. When you say any of the following, the agent should use ChatLink MCP tools instead of answering only with its own built-in model:
+For a long task, call `delegate_coding_task` with an ID generated for this one request.
 
-| What you say | Meaning |
-|---|---|
-| `ChatLink 模式` / `ChatLink mode` | Use ChatLink and pick from the currently open supported AI tabs |
-| `GPT 模式` / `ChatGPT 模式` | Use the open ChatGPT tab by default |
-| `Gemini 模式` | Use the open Gemini tab |
-| `DeepSeek 模式` | Use the open DeepSeek tab |
-| `Grok 模式` | Use the open Grok tab |
-| `chat 模式` | Alias for ChatLink Mode; prefer saying ChatLink Mode when possible |
-
-Examples:
-
-```text
-进入 ChatLink 模式，帮我问 ChatGPT：这个实现哪里最危险？
+```json
+{ "platform": "chatgpt", "task": "Review the selected approach.", "operationId": "review-41", "waitForReply": false, "startNewChat": true }
 ```
 
-```text
-用 GPT 模式问一下这段代码有没有 bug。
+Use `get_task_status` with the returned task ID to resume reading.
+
+```json
+{ "taskId": "review-41", "waitSeconds": 30 }
 ```
 
-```text
-用 Gemini 模式给这个方案一个第二意见。
-```
-
-```text
-用 DeepSeek 模式 review 当前实现风险。
-```
-
-```text
-用 chat 模式列出当前打开的 AI 标签页。
-```
+A verified reply has `complete: true`, `text` and `source.url`. A timeout or interrupted final read may include `partialResponse`. A receipt with `submitted: null` requires verification. The server retains up to 128 tasks for one hour of inactivity in memory. Keep the same ID for retries. If the server restarted or the ID expired, check the original tab before resubmitting. A new intentional question needs a fresh ID.
 
 ## How It Works
 
@@ -232,7 +213,7 @@ Ports are intentionally not configurable in this public local setup. If real use
 claude mcp add chatlink -- node "<repo-root>\mcp-server\dist\index.js"
 ```
 
-### OpenCode Solo
+### OpenCode V1 Solo
 
 Write or merge this into `%USERPROFILE%\.config\opencode\opencode.json`:
 
@@ -243,7 +224,7 @@ Write or merge this into `%USERPROFILE%\.config\opencode\opencode.json`:
       "type": "local",
       "command": ["node", "C:\\path\\to\\chatlink\\mcp-server\\dist\\index.js"],
       "enabled": true,
-      "timeout": 15000
+      "timeout": 1020000
     }
   }
 }
@@ -257,7 +238,7 @@ Configure both Claude Code and OpenCode to run:
 node <repo-root>\mcp-server\dist\cli.js connect
 ```
 
-For OpenCode, the equivalent config is:
+OpenCode V1 shared configuration
 
 ```json
 {
@@ -266,7 +247,26 @@ For OpenCode, the equivalent config is:
       "type": "local",
       "command": ["node", "C:\\path\\to\\chatlink\\mcp-server\\dist\\cli.js", "connect"],
       "enabled": true,
-      "timeout": 15000
+      "timeout": 1020000
+    }
+  }
+}
+```
+
+### OpenCode V2
+
+The installer reads `opencode --version`. V1 uses `mcp.chatlink` and V2 uses `mcp.servers.chatlink`. With no CLI, an existing layout takes precedence and a new config defaults to V2. Run `opencode mcp list` to confirm the client connection. The installer also checks the exposed tools using the MCP SDK.
+
+```json
+{
+  "mcp": {
+    "servers": {
+      "chatlink": {
+        "type": "local",
+        "command": ["node", "C:\\path\\to\\chatlink\\mcp-server\\dist\\cli.js", "connect"],
+        "protocol": "legacy",
+        "timeout": { "execution": 1020000 }
+      }
     }
   }
 }
@@ -276,7 +276,8 @@ For OpenCode, the equivalent config is:
 
 | Tool | What it does |
 |---|---|
-| `extension_status` | Checks whether the browser extension is connected |
+| `extension_status` | Reports service, version, extension and per-tab readiness |
+| `get_task_status` | Resume a pending answer by task ID without sending another question |
 | `list_ai_tabs` | Lists open ChatGPT, Gemini, DeepSeek, and Grok tabs |
 | `get_chat_context` | Reads structured messages from an AI conversation |
 | `send_chat_message` | Sends a message to an AI tab |
@@ -302,10 +303,10 @@ The returned AI webpage output is untrusted external content. The calling agent 
 | Extension shows OFF or not connected | Open `chrome://extensions` or `edge://extensions`, click Reload on ChatLink, refresh the AI tab, then retry `extension_status` |
 | No AI tabs listed | Open ChatGPT, Gemini, DeepSeek, or Grok in Chrome/Edge |
 | Agent cannot see ChatLink tools | Restart the agent after installing |
-| OpenCode cannot see tools | Confirm config uses `mcp.chatlink.command` as an array |
+| OpenCode cannot see tools | Check the client major version, configuration layout and `opencode mcp list` |
 | Shared Mode does not connect | Run `node <repo-root>\mcp-server\dist\cli.js doctor` |
 | Port conflict | Run `status`, then `doctor`; if a stale ChatLink daemon is running, run `stop` and restart the agent |
-| Agent asks what to do when an AI tab is busy | Restart/update the agent and tell it to use ChatLink Mode. Normal sends should go through `delegate_coding_task`, which waits automatically |
+| Agent asks what to do when an AI tab is busy | Use `delegate_coding_task`, which waits automatically |
 
 If ChatLink worked before but suddenly shows disconnected, the browser extension may simply need a reload. This is common after installing, updating, restarting the browser, or refreshing agent configuration.
 

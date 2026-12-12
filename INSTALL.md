@@ -181,44 +181,17 @@ ChatLink 不会替你切换网页模型，也不会绕过网页账号、额度�
 
 然后再告诉 agent 要用哪个平台或哪个标签页。
 
-如果目标 AI 网页正在回答上一条问题，ChatLink 模式应该自动等待当前回答结束后再发送新任务。agent 不应该把“要不要等待”这个选择抛给用户；正常发任务应使用 `delegate_coding_task`，它会在发送前等待页面空闲。如果等待超时，再让用户打开一个新的对应 AI 标签页，或者手动停止当前网页生成。
+`delegate_coding_task` 会先等待目标网页空闲，发送后检查生成状态和内容稳定性，最后重新读取原对话。只有 `submitted: false` 能确认这次没有提交。等待回复时超时或断线，保留任务编号并按下方步骤续读，避免重复发送。页面可见文本可用于排查提取问题，不能直接作为任务完成的依据。
 
-发送以后，ChatLink 也会自动读取 AI 的新回答。正常路径是 `delegate_coding_task`：它会结合网页“正在生成/已停止”信号、回答内容稳定检查和最终复读，尽量判断回答确实完成后再返回结果。如果结构化对话读取偶发失效、内容不完整或看起来不对，可以让 agent 读取同一个标签页的页面内容，使用 `get_page_content` 把可见网页文本读回来作为兜底。
+### 提问、续聊与超时恢复
 
-### 常用口令
+只有明确指定网页操作才调用 ChatLink。“Chat 和 Work 有什么区别？”属于功能咨询。“用 ChatLink 问一下 ChatGPT”表示发消息。“读取这个网页对话”表示读取。
 
-建议公开叫法统一为 **ChatLink 模式**。用户说下面这些话时，agent 应该使用 ChatLink MCP 工具，而不是只用自己内置模型回答：
-
-| 你怎么说 | 含义 |
-|---|---|
-| `ChatLink 模式` | 使用 ChatLink，根据当前打开的 AI 标签页选择或让用户指定 |
-| `GPT 模式` / `ChatGPT 模式` | 默认使用当前打开的 ChatGPT 标签页 |
-| `Gemini 模式` | 使用当前打开的 Gemini 标签页 |
-| `DeepSeek 模式` | 使用当前打开的 DeepSeek 标签页 |
-| `Grok 模式` | 使用当前打开的 Grok 标签页 |
-| `chat 模式` | ChatLink 模式的别名，但建议优先说 ChatLink 模式 |
-
-例子：
-
-```text
-进入 ChatLink 模式，帮我问 ChatGPT：这个实现哪里最危险？
-```
-
-```text
-用 GPT 模式问一下这段代码有没有 bug。
-```
-
-```text
-用 Gemini 模式给这个方案一个第二意见。
-```
-
-```text
-用 DeepSeek 模式 review 当前实现风险。
-```
-
-```text
-用 chat 模式列出当前打开的 AI 标签页。
-```
+- 开新对话时使用 `startNewChat: true`。指定平台尚未打开时，扩展在后台打开该平台的起始页，先检查页面和草稿，再提交问题。已指定的标签页失效时会停止。
+- 续聊时传 `conversationUrl`，使用从浏览器地址栏复制的私有对话链接。关闭的会话可在后台标签页重新打开。多个标签页匹配时再给 `tabId`。
+- 每条问题分配唯一 `operationId`。在 `delegate_coding_task` 传 `waitForReply: false` 可以先取得回执。再把回执的 `taskId` 和 `waitSeconds: 30` 传给 `get_task_status` 继续等待。读取不会重新发问。
+- `submitted: null` 表示尚待确认，`complete: true` 表示回答已经复核。链接取自 `source.url`。任务保存在当前服务进程的内存中，最多 128 条，闲置一小时过期。服务重启或任务过期后先检查原对话。
+- `extension_status` 会显示本地服务、扩展版本及页面状态。`busy` 包括输入框已有草稿的情况。`refresh` 表示需要刷新页面。
 
 ## 6. 端口说明
 
@@ -252,7 +225,7 @@ node <项目根目录>\mcp-server\dist\cli.js stop
 claude mcp add chatlink -- node "<项目根目录>\mcp-server\dist\index.js"
 ```
 
-### OpenCode Solo
+### OpenCode V1 Solo
 
 写入或合并到 `%USERPROFILE%\.config\opencode\opencode.json`：
 
@@ -263,7 +236,7 @@ claude mcp add chatlink -- node "<项目根目录>\mcp-server\dist\index.js"
       "type": "local",
       "command": ["node", "C:\\path\\to\\chatlink\\mcp-server\\dist\\index.js"],
       "enabled": true,
-      "timeout": 15000
+      "timeout": 1020000
     }
   }
 }
@@ -277,7 +250,7 @@ Claude Code 和 OpenCode 都配置为：
 node <项目根目录>\mcp-server\dist\cli.js connect
 ```
 
-OpenCode 对应配置：
+OpenCode V1 共享配置
 
 ```json
 {
@@ -286,11 +259,15 @@ OpenCode 对应配置：
       "type": "local",
       "command": ["node", "C:\\path\\to\\chatlink\\mcp-server\\dist\\cli.js", "connect"],
       "enabled": true,
-      "timeout": 15000
+      "timeout": 1020000
     }
   }
 }
 ```
+
+### OpenCode V2
+
+安装脚本读取客户端主版本，为 V2 写入 `mcp.servers.chatlink`，使用 `protocol` 值 `legacy` 与当前 MCP SDK 通信。缺少客户端时优先沿用已有配置结构，全新配置默认 V2。安装器会检查 MCP 工具列表，执行 `opencode mcp list` 可确认实际客户端连接。
 
 ## 8. 常见问题
 
@@ -299,7 +276,7 @@ OpenCode 对应配置：
 | 扩展显示 OFF / 未连接 | 打开 `chrome://extensions` 或 `edge://extensions`，找到 ChatLink 点“刷新/重新加载”，再刷新 AI 标签页，然后重新检查状态 |
 | 工具不可用 | 重启 agent，确认 MCP 配置路径正确 |
 | 找不到 AI 标签页 | 打开 ChatGPT、Gemini、DeepSeek 或 Grok |
-| OpenCode 找不到工具 | 确认配置写在 `mcp.chatlink`，并且 `command` 是数组 |
+| OpenCode 找不到工具 | V1 检查 `mcp.chatlink`，V2 检查 `mcp.servers.chatlink`，再运行 `opencode mcp list` |
 | shared 模式异常 | 运行 `node <项目根目录>\mcp-server\dist\cli.js doctor` |
 | 端口被占用 | 先运行 `status` 和 `doctor`；如果是旧 ChatLink 进程，运行 `stop` 后重启 agent |
 | Edge 加载后无效 | 在 `edge://extensions` 里刷新扩展，再刷新 AI 标签页 |
@@ -321,4 +298,4 @@ npm run build
 
 然后在 `chrome://extensions` 或 `edge://extensions` 刷新扩展，并刷新 AI 标签页。
 
-从 0.5.x 升级到 0.6.0 时，服务端和扩展必须一起更新。构建后在扩展管理页点击 ChatLink 的“重新加载”，刷新所有已打开的 AI 标签页，再重启 Claude Code 或 OpenCode；旧协议客户端会被明确拒绝，避免新旧代码静默混用。
+0.7.0 采用内部协议 2。先等现有任务完成，停止上一版共享服务。服务端和扩展一起更新，重新加载扩展、刷新 AI 页面后重启客户端。

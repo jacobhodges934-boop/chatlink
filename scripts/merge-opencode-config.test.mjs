@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 
-import { buildMcpEntry, mergeOpenCodeConfig, stripJsonComments } from "./merge-opencode-config.mjs";
+import { buildMcpEntry, detectOpenCodeMajor, mergeOpenCodeConfig, stripJsonComments } from "./merge-opencode-config.mjs";
 
 const serverPath = "C:\\ChatLink\\mcp-server\\dist\\index.js";
 const connectorPath = "C:\\ChatLink\\mcp-server\\dist\\cli.js";
@@ -96,5 +96,49 @@ test("invalid MCP container is rejected without changing the file", async () => 
       /property "mcp" must be a JSON object/,
     );
     assert.equal(await readFile(configPath, "utf8"), original);
+  });
+});
+
+test("detects installed versions and respects the layout when no CLI exists", () => {
+  assert.equal(detectOpenCodeMajor("1.17.11"), 1);
+  assert.equal(detectOpenCodeMajor("v2.0.1"), 2);
+  assert.equal(detectOpenCodeMajor("auto", { mcp: { servers: {} } }), 2);
+  assert.equal(detectOpenCodeMajor("auto", { mcp: { other: {} } }), 1);
+  assert.throws(() => detectOpenCodeMajor("3.0.0"), /Unsupported/);
+});
+
+test("OpenCode V2 migrates the ChatLink entry and keeps other settings and the first backup on rerun", async () => {
+  await withTempDir(async directory => {
+    const configPath = join(directory, "opencode.jsonc");
+    const original = JSON.stringify({
+      mcp: { servers: { other: { disabled: true } }, chatlink: { enabled: true }, timeout: { catalog: 9000 } },
+    });
+    await writeFile(configPath, original);
+    const args = { configPath, version: "2.0.0", mode: "shared", serverPath, connectorPath };
+    const first = await mergeOpenCodeConfig(args);
+    assert.equal(first.config.mcp.chatlink, undefined);
+    assert.deepEqual(first.config.mcp.servers.other, { disabled: true });
+    assert.equal(first.config.mcp.timeout.catalog, 9000);
+    assert.deepEqual(first.config.mcp.servers.chatlink, {
+      type: "local", command: ["node", connectorPath, "connect"], protocol: "legacy", timeout: { execution: 1020000 },
+    });
+    const second = await mergeOpenCodeConfig(args);
+    assert.equal(second.backupPath, undefined);
+    assert.equal(await readFile(first.backupPath, "utf8"), original);
+  });
+});
+
+test("V1 reinstalls its own entry once, V2 rejects invalid containers before writing", async () => {
+  await withTempDir(async directory => {
+    const configPath = join(directory, "opencode.json");
+    await writeFile(configPath, JSON.stringify({ mcp: { servers: { chatlink: {} } } }));
+    const args = { configPath, version: "1.17.11", mode: "solo", serverPath, connectorPath };
+    const result = await mergeOpenCodeConfig(args);
+    assert.equal(result.config.mcp.servers, undefined);
+    assert.equal(result.config.mcp.chatlink.enabled, true);
+    const invalid = '{"mcp":{"servers":[]}}';
+    await writeFile(configPath, invalid);
+    await assert.rejects(mergeOpenCodeConfig({ ...args, version: "2.0" }), /must be an object/);
+    assert.equal(await readFile(configPath, "utf8"), invalid);
   });
 });

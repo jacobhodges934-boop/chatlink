@@ -63,7 +63,14 @@ MERGE_SCRIPT="$REPO_ROOT/scripts/merge-opencode-config.mjs"
 merge_mcp_config() {
   local config_file="$1"
   local mode="$2"
-  node "$MERGE_SCRIPT" --config "$config_file" --mode "$mode" --server "$SERVER_PATH" --connector "$CONNECTOR_PATH"
+  local version="auto"
+  if $has_opencode; then
+    version="$(opencode --version)"
+    [[ -n "$version" ]] || { echo "Cannot read OpenCode version."; return 1; }
+  fi
+  if [[ ! -f "$config_file" && -f "${config_file}c" ]]; then config_file="${config_file}c"; fi
+  node "$MERGE_SCRIPT" --config "$config_file" --mode "$mode" --server "$SERVER_PATH" --connector "$CONNECTOR_PATH" --version "$version"
+  node "$REPO_ROOT/mcp-server/scripts/check-tools.mjs" "$mode"
 }
 
 configure_claude_solo() {
