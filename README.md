@@ -1,6 +1,8 @@
 # ChatLink
 
-ChatLink lets Claude Code or OpenCode use the AI chat tabs already open in Chrome or Edge.
+ChatLink lets Claude Code or OpenCode ask questions in Chrome or Edge and read the answer from the same conversation. Version 0.7.0 can start a new chat, reopen a private conversation link and resume a timed-out request by task ID.
+
+[中文安装与更新指南](INSTALL.md) · [相关资源](docs/RESOURCES.md) · [Upgrade to 0.7.0](#upgrading-to-070)
 
 Public support scope:
 
@@ -77,7 +79,18 @@ Chrome and Edge use the same extension folder. ChatLink is a Chromium Manifest V
 
 ### Upgrading to 0.7.0
 
-ChatLink 0.7.0 uses bridge protocol 2. Finish active work, then stop the old shared daemon with `node mcp-server/dist/cli.js stop`. Update the MCP server and browser extension together, click **Reload** for ChatLink in `chrome://extensions` or `edge://extensions`, then refresh every open AI chat tab before reconnecting an agent.
+ChatLink 0.7.0 uses bridge protocol 2. Update the server and extension together. We recommend Node.js 22 or newer for this dependency set.
+
+Finish active tasks and exit your MCP clients. If you use shared mode, stop the old daemon with `node mcp-server/dist/cli.js stop`. From a clean checkout of `master`, run the following commands.
+
+```sh
+git pull --ff-only
+cd mcp-server
+npm ci
+npm run verify
+```
+
+The install step uses the lockfile and rebuilds the server. Reload ChatLink in `chrome://extensions` or `edge://extensions`, refresh the AI tabs and restart your clients. Check `extension_status` before sending a message.
 
 ## Verify
 

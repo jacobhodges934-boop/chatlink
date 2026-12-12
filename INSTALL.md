@@ -10,7 +10,7 @@
 
 安装顺序是：
 
-1. 安装 Node.js 18+。
+1. 安装 Node.js，推荐 22 或更高版本。
 2. 安装 Claude Code 或 OpenCode。
 3. 从 GitHub 获取 ChatLink。
 4. 运行 ChatLink 安装脚本。
@@ -287,15 +287,17 @@ OpenCode V1 共享配置
 
 如果之前能用，后来突然显示未连接，通常不是安装坏了，而是浏览器扩展或内容脚本状态旧了。优先到扩展管理页点一下 ChatLink 的刷新按钮，再刷新 AI 网页标签页。
 
-## 9. 更新
+## 9. 更新到 0.7.0
+
+服务端和浏览器扩展须一起升级到协议 2。等当前任务结束，退出连接 ChatLink 的客户端。共享模式下，先在项目根目录运行 `node mcp-server/dist/cli.js stop`，正常关闭旧服务。
+
+确认当前检出 `master`，且已保存自己的修改。在项目根目录依次运行下列命令，任一步失败时先检查错误。
 
 ```powershell
-git pull
+git pull --ff-only
 cd mcp-server
-npm install
-npm run build
+npm ci
+npm run verify
 ```
 
-然后在 `chrome://extensions` 或 `edge://extensions` 刷新扩展，并刷新 AI 标签页。
-
-0.7.0 采用内部协议 2。先等现有任务完成，停止上一版共享服务。服务端和扩展一起更新，重新加载扩展、刷新 AI 页面后重启客户端。
+`npm ci` 按锁文件重新安装依赖并构建服务端。更新后在 `chrome://extensions` 或 `edge://extensions` 重新加载 ChatLink，刷新已打开的 AI 网页，重启客户端。先调用 `extension_status` 核对服务端、扩展和页面状态，确认后再发问。

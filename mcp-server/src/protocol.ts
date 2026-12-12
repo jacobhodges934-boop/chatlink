@@ -90,7 +90,7 @@ export const DomDumpElementSchema = z.object({
   visible: z.boolean().optional(),
   disabled: z.boolean().optional(),
   text: z.string().max(240).optional(),
-  attrs: z.record(z.string().max(512)).optional(),
+  attrs: z.record(z.string(), z.string().max(512)).optional(),
 });
 
 export const DomDumpContentSchema = z.object({

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import {
+  DomDumpElementSchema,
   ExtensionMessageSchema,
   MAX_SEND_TEXT_LENGTH,
   PROTOCOL_VERSION,
@@ -27,6 +28,15 @@ test("send text schema enforces the wire limit", () => {
   assert.equal(SendTextSchema.safeParse("ok").success, true);
   assert.equal(SendTextSchema.safeParse("").success, false);
   assert.equal(SendTextSchema.safeParse("x".repeat(MAX_SEND_TEXT_LENGTH + 1)).success, false);
+});
+
+test("DOM attributes must be strings of at most 512 characters", () => {
+  const node = { kind: "composer", tag: "textarea" };
+  const valid = { ...node, attrs: { "aria-label": "输入", title: "x".repeat(512) } };
+  assert.deepEqual(DomDumpElementSchema.parse(valid), valid);
+  assert.equal(DomDumpElementSchema.safeParse(node).success, true);
+  assert.equal(DomDumpElementSchema.safeParse({ ...node, attrs: { title: "x".repeat(513) } }).success, false);
+  assert.equal(DomDumpElementSchema.safeParse({ ...node, attrs: { title: 1 } }).success, false);
 });
 
 test("v2 routing, tab readiness and send receipts survive validation", () => {

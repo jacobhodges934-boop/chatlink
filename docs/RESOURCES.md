@@ -1,6 +1,14 @@
 # ChatLink 相关资源
 
-这些资源不是 ChatLink 的必需依赖。它们只是帮助你安装 Claude Code、OpenCode、Edge 扩展，或把 Claude Code / OpenCode 接到更低成本模型上。
+## ChatLink 0.7.0
+
+- [项目首页与使用示例](../README.md)
+- [中文安装与更新指南](../INSTALL.md)
+- [浏览器扩展源码](../chrome-extension)
+- [MCP 服务端源码](../mcp-server)
+- [MIT 许可证](../LICENSE)
+
+本版支持按链接续聊、发起新对话和凭任务编号续读。请同步更新服务端与浏览器扩展。下方列出客户端、浏览器和可选服务的相关资料。
 
 ## 官方资源
 
